@@ -1,0 +1,23 @@
+{
+  "casanoviaVersion": "3.0.0-complete-suite",
+  "createdAt": "2026-11-10T17:44:35.350Z",
+  "systemUsers": [
+    {
+      "id": "user-herly",
+      "username": "Herly Lizarazo",
+      "clave": "00448157",
+      "level": 1,
+      "roleTitle": "Director General & Protocolo (Nivel 1 - Super Admin)",
+      "isSystemDefault": true,
+      "createdAt": "2026-01-01T00:00:00Z"
+    }
+  ],
+  "weddings": [],
+  "publishedDesigns": {},
+  "stats": {
+    "totalUsers": 4,
+    "totalWeddings": 0,
+    "totalPublishedDesigns": 0,
+    "description": "Semilla inicial autoprovisionada con todas las bodas y diseños para casanovia.pe"
+  }
+}

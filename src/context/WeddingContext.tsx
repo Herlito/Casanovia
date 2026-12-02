@@ -265,6 +265,24 @@ export function consolidateWeddingsList(rawList: Wedding[]): Wedding[] {
       }
     }
 
+    // Ensure any main guest whose companion is already confirmed also reflects 'confirmed' status
+    for (const g of Array.from(guestMap.values())) {
+      if (g.mainGuestId && g.rsvpStatus === 'confirmed') {
+        const mainGuest = Array.from(guestMap.values()).find((mg) => mg.id === g.mainGuestId);
+        if (mainGuest && mainGuest.rsvpStatus !== 'confirmed') {
+          const confirmedCompCount = Array.from(guestMap.values()).filter(
+            (cg) => cg.mainGuestId === mainGuest.id && cg.rsvpStatus === 'confirmed'
+          ).length;
+          mainGuest.rsvpStatus = 'confirmed';
+          mainGuest.confirmedPasses = Math.max(
+            mainGuest.confirmedPasses || 0,
+            mainGuest.totalPasses || 1,
+            confirmedCompCount + 1
+          );
+        }
+      }
+    }
+
     // Merge Tables
     const tableMap = new Map<string, WeddingTable>();
     for (const e of entries) {
@@ -491,6 +509,7 @@ interface WeddingContextType {
     dietaryRestrictions?: string;
     confirmedRehearsalPhotoAttendance?: boolean;
     congratulationMessage?: string;
+    companionNames?: string[];
   }) => Promise<{ success: boolean; guest?: Guest; message: string }>;
   findGuestByQuery: (query: string) => Guest | undefined;
   
@@ -585,6 +604,7 @@ interface WeddingContextType {
   hasWeddingUrlParam: boolean;
   isPublicHomeLanding: boolean;
   isNoviasLanding: boolean;
+  isBodasLanding: boolean;
   getRequestedWeddingIdFromUrl: () => string;
 
   // Firebase status
@@ -614,6 +634,29 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
           search.includes('page=novias') ||
           search.includes('page=Novias') ||
           hash.includes('novias')
+        );
+      }
+    } catch {
+      // ignore
+    }
+    return false;
+  };
+
+  // Helper to check if URL explicitly requests the /bodas commercial landing page
+  const isBodasUrlRequested = (): boolean => {
+    try {
+      if (typeof window !== 'undefined') {
+        const path = (window.location.pathname || '').toLowerCase();
+        const search = (window.location.search || '').toLowerCase();
+        const hash = (window.location.hash || '').toLowerCase();
+        return (
+          path === '/bodas' ||
+          path === '/bodas/' ||
+          path.startsWith('/bodas/') ||
+          search.includes('bodas') ||
+          search.includes('page=bodas') ||
+          search.includes('page=Bodas') ||
+          hash.includes('bodas')
         );
       }
     } catch {
@@ -752,7 +795,7 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
           urlParams.get('token') ||
           urlParams.get('pase');
 
-        if (isNoviasUrlRequested()) {
+        if (isNoviasUrlRequested() || isBodasUrlRequested()) {
           return '';
         }
 
@@ -764,7 +807,7 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         const rawSearch = window.location.search.replace(/^\?/, '').trim();
         if (rawSearch && !rawSearch.includes('=')) {
           const decoded = decodeURIComponent(rawSearch).trim();
-          if (decoded && !['precios', 'tokens', 'admin', 'login', 'portal', 'home', 'novias'].includes(decoded.toLowerCase())) {
+          if (decoded && !['precios', 'tokens', 'admin', 'login', 'portal', 'home', 'novias', 'bodas'].includes(decoded.toLowerCase())) {
             return decoded;
           }
         }
@@ -773,7 +816,7 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
           const hash = decodeURIComponent(window.location.hash.replace(/^#\/?/, '')).trim();
           if (hash) {
             const cleanHash = hash.replace(/^(boda\/|wedding\/|evento\/)/, '');
-            if (cleanHash && !cleanHash.includes('page=') && !cleanHash.includes('precios') && !cleanHash.includes('tokens') && !cleanHash.includes('novias')) {
+            if (cleanHash && !cleanHash.includes('page=') && !cleanHash.includes('precios') && !cleanHash.includes('tokens') && !cleanHash.includes('novias') && !cleanHash.includes('bodas')) {
               return cleanHash;
             }
           }
@@ -785,6 +828,7 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
           const cleanSeg = decodeURIComponent(seg).trim();
           if (
             cleanSeg.toLowerCase() === 'novias' ||
+            cleanSeg.toLowerCase() === 'bodas' ||
             cleanSeg.toLowerCase() === 'precios' ||
             cleanSeg.toLowerCase() === 'tokens' ||
             cleanSeg.toLowerCase() === 'admin'
@@ -795,7 +839,7 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
             cleanSeg.startsWith('boda-') ||
             cleanSeg.startsWith('wedding-') ||
             /^\d{4}-/.test(cleanSeg) ||
-            (cleanSeg.includes('-') && !['precios', 'tokens', 'api', 'assets', 'admin', 'login', 'novias'].includes(cleanSeg.toLowerCase()))
+            (cleanSeg.includes('-') && !['precios', 'tokens', 'api', 'assets', 'admin', 'login', 'novias', 'bodas'].includes(cleanSeg.toLowerCase()))
           ) {
             return cleanSeg;
           }
@@ -944,7 +988,7 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   };
 
-  // System Users state (Admin & Anfitrión roles)
+  // System Users state (Admin & Anfitrión roles) - preserve cached list without wiping
   const [systemUsers, setSystemUsers] = useState<SystemUser[]>(() => {
     try {
       const local = localStorage.getItem('casanovia_system_users');
@@ -954,22 +998,11 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
           return parsed;
         }
       }
-    } catch {
-      // ignore
-    }
+    } catch {}
     return INITIAL_SYSTEM_USERS;
   });
 
-  // Automatically persist systemUsers to localStorage as resilient offline backup
-  React.useEffect(() => {
-    try {
-      if (systemUsers && systemUsers.length > 0) {
-        localStorage.setItem('casanovia_system_users', JSON.stringify(systemUsers));
-      }
-    } catch {
-      // ignore
-    }
-  }, [systemUsers]);
+
 
   // Sync currentUser with systemUsers updates from Firestore
   React.useEffect(() => {
@@ -1028,30 +1061,27 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // Multi-wedding state
   const [weddings, setWeddings] = useState<Wedding[]>(() => {
-    try {
-      const local = localStorage.getItem('casanovia_all_weddings');
-      if (local) {
-        const parsed = JSON.parse(local);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return deduplicateAndFilterWeddingsList(parsed);
-        }
-      }
-    } catch {
-      // ignore
-    }
     return deduplicateAndFilterWeddingsList(initialWeddingsList);
   });
 
-  // Automatically persist weddings to localStorage as resilient offline backup
+  // Fetch weddings and users from server on mount (never overwrite existing state with empty response)
   React.useEffect(() => {
-    try {
-      if (weddings && weddings.length > 0) {
-        localStorage.setItem('casanovia_all_weddings', JSON.stringify(weddings));
+    fetchWeddingsFromHosting().then((data) => {
+      if (data && Array.isArray(data) && data.length > 0) {
+        setWeddings(deduplicateAndFilterWeddingsList(data));
       }
-    } catch {
-      // ignore
-    }
-  }, [weddings]);
+    });
+    fetchUsersFromHosting().then((data) => {
+      if (data && Array.isArray(data) && data.length > 0) {
+        setSystemUsers(data);
+        try {
+          localStorage.setItem('casanovia_system_users', JSON.stringify(data));
+        } catch {}
+      }
+    });
+  }, []);
+
+
 
   // Synchronize WeddingCraft design changes in real time across the entire app
   React.useEffect(() => {
@@ -1111,19 +1141,12 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         if (seed && Array.isArray(seed.weddings) && seed.weddings.length > 0) {
             setWeddings((prev) => {
               const merged = deduplicateAndFilterWeddingsList([...prev, ...seed.weddings]);
-              try { localStorage.setItem('casanovia_all_weddings', JSON.stringify(merged)); } catch {}
               return merged;
             });
 
-            // Store published WeddingCraft designs in localStorage for instant guest view
+            // Store published WeddingCraft designs - REMOVED localStorage dependency
             if (seed.publishedDesigns && typeof seed.publishedDesigns === 'object') {
-              Object.entries(seed.publishedDesigns).forEach(([eId, des]) => {
-                try {
-                  // CRITICAL: Normalize eventId to canonicalSlug for consistent storage
-                  const canonicalSlug = normalizeToCanonicalSlug(eId);
-                  localStorage.setItem(`weddingcraft_published_${canonicalSlug}`, JSON.stringify(des));
-                } catch (e) {}
-              });
+              // Now relying exclusively on server-side fetching via HostingStorage
             }
 
             // Immediately check and align URL parameter after seed load
@@ -1138,9 +1161,15 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
           }
           if (seed && Array.isArray(seed.systemUsers) && seed.systemUsers.length > 0) {
             setSystemUsers((prev) => {
+              // Never replace or downgrade existing non-empty user list from seed
+              if (prev.length > 1) return prev;
               const userMap = new Map<string, SystemUser>();
               prev.forEach(u => userMap.set(u.id, u));
-              seed.systemUsers.forEach((u: SystemUser) => userMap.set(u.id, { ...userMap.get(u.id), ...u }));
+              seed.systemUsers.forEach((u: SystemUser) => {
+                if (!userMap.has(u.id)) {
+                  userMap.set(u.id, u);
+                }
+              });
               const merged = Array.from(userMap.values());
               try { localStorage.setItem('casanovia_system_users', JSON.stringify(merged)); } catch {}
               return merged;
@@ -1310,17 +1339,9 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         const list = await fetchUsersFromHosting();
         if (!isMounted) return;
 
+        // REGLA NO NEGOCIABLE: Nunca sobrescribir la base de datos de usuarios del servidor
+        // con usuarios semilla si fetchUsersFromHosting() devuelve vacío o falla.
         if (!list || list.length === 0) {
-          // Auto-seed default system user (Herly Lizarazo) if hosting is empty
-          try {
-            await saveUsersBulkToHosting(INITIAL_SYSTEM_USERS);
-          } catch (seedErr) {
-            console.warn('[Hosting] Users seeding skipped/deferred:', seedErr);
-          }
-          setSystemUsers(INITIAL_SYSTEM_USERS);
-          try {
-            localStorage.setItem('casanovia_system_users', JSON.stringify(INITIAL_SYSTEM_USERS));
-          } catch {}
           return;
         }
 
@@ -2195,6 +2216,10 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const vendors: VendorItem[] = activeWedding ? (activeWedding.vendors !== undefined ? activeWedding.vendors : initialVendors) : [];
   const tables: WeddingTable[] = activeWedding ? (activeWedding.tables !== undefined ? activeWedding.tables : initialTables) : [];
 
+  // Ref to always hold the latest weddings state across synchronous/sequential async calls
+  const latestWeddingsRef = React.useRef<Wedding[]>(weddings);
+  latestWeddingsRef.current = weddings;
+
   // Helper to persist changes to active wedding in Firestore
   const updateActiveWeddingDoc = async (partialWedding: Partial<Wedding>) => {
     const targetWeddingId = activeWedding?.id || activeWeddingId;
@@ -2212,24 +2237,30 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         updatedAt: new Date().toISOString(),
       });
 
-      // Optimistically update local state immediately so UI updates instantly
-      setWeddings((prev) =>
-        prev.map((w) => {
-          if (w.id === targetWeddingId || (activeWeddingId && w.id === activeWeddingId)) {
-            return {
-              ...w,
-              ...updatedData,
-            };
-          }
-          return w;
-        })
-      );
+      // Optimistically update local state and ref immediately so sequential operations never read stale guests
+      const nextWeddings = latestWeddingsRef.current.map((w) => {
+        if (w.id === targetWeddingId || (activeWeddingId && w.id === activeWeddingId)) {
+          return {
+            ...w,
+            ...updatedData,
+          };
+        }
+        return w;
+      });
+      latestWeddingsRef.current = nextWeddings;
+      setWeddings(nextWeddings);
+
+      try {
+        localStorage.setItem('casanovia_all_weddings', JSON.stringify(nextWeddings));
+      } catch {}
 
       // Save to Hosting Backend
       try {
-        const fullWedding = weddings.find(w => w.id === targetWeddingId);
+        const fullWedding = nextWeddings.find(
+          (w) => w.id === targetWeddingId || (activeWeddingId && w.id === activeWeddingId)
+        );
         if (fullWedding) {
-          await saveWeddingToHosting({ ...fullWedding, ...updatedData });
+          await saveWeddingToHosting(fullWedding);
         }
       } catch (hostErr) {
         console.warn('[Hosting Storage] update wedding warning:', hostErr);
@@ -2780,9 +2811,20 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // -------------------------------------------------------------
   // Guests operations
   // -------------------------------------------------------------
-  const addGuest = async (guestData: Omit<Guest, 'id'>): Promise<Guest> => {
-    const currentWedding = weddings.find((w) => w.id === activeWeddingId) || activeWedding;
+  const getLatestActiveWeddingAndGuests = (): { currentWedding: Wedding | null; currentGuests: Guest[] } => {
+    const targetWeddingId = activeWedding?.id || activeWeddingId;
+    const currentWedding =
+      latestWeddingsRef.current.find(
+        (w) => w.id === targetWeddingId || (activeWeddingId && w.id === activeWeddingId)
+      ) ||
+      weddings.find((w) => w.id === activeWeddingId) ||
+      activeWedding;
     const currentGuests = currentWedding?.guests || guests || [];
+    return { currentWedding, currentGuests };
+  };
+
+  const addGuest = async (guestData: Omit<Guest, 'id'>): Promise<Guest> => {
+    const { currentGuests } = getLatestActiveWeddingAndGuests();
 
     // Nivel 4: Novia Free (Límite máximo de 20 invitados)
     if (currentUser.level === 4 && currentGuests.length >= 20) {
@@ -2821,12 +2863,20 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const existingComps = currentGuests.filter((g) => g.mainGuestId === guestData.mainGuestId);
       const neededPasses = existingComps.length + 2;
       const shouldIncreasePasses = mainGuest && (mainGuest.totalPasses || 1) < neededPasses;
+      const isCompanionConfirmed = guestData.rsvpStatus === 'confirmed';
 
       updatedGuests = currentGuests.map((g) => {
-        if (shouldIncreasePasses && g.id === guestData.mainGuestId) {
+        if (g.id === guestData.mainGuestId) {
+          const nextTotalPasses = shouldIncreasePasses ? neededPasses : (g.totalPasses || 1);
+          const nextRsvpStatus: RsvpStatus = isCompanionConfirmed ? 'confirmed' : g.rsvpStatus;
+          const nextConfirmedPasses = isCompanionConfirmed
+            ? Math.max(g.confirmedPasses || 0, nextTotalPasses, neededPasses)
+            : g.confirmedPasses;
           return {
             ...g,
-            totalPasses: neededPasses,
+            totalPasses: nextTotalPasses,
+            rsvpStatus: nextRsvpStatus,
+            confirmedPasses: nextConfirmedPasses,
             assignedTable: tableToAssign !== 'Mesa por asignar' ? tableToAssign : g.assignedTable,
             updatedAt: new Date().toISOString().split('T')[0],
           };
@@ -2843,8 +2893,7 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const updateGuest = async (id: string, updates: Partial<Guest>) => {
-    const currentWedding = weddings.find((w) => w.id === activeWeddingId) || activeWedding;
-    const currentGuests = currentWedding?.guests || guests || [];
+    const { currentWedding, currentGuests } = getLatestActiveWeddingAndGuests();
     const targetGuest = currentGuests.find((g) => g.id === id);
 
     // Ensure Altibajas if fullName is being updated
@@ -2880,6 +2929,9 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
     }
 
+    const isConfirmingCompanion = Boolean(targetGuest?.mainGuestId && sanitizedUpdates.rsvpStatus === 'confirmed');
+    const companionMainId = targetGuest?.mainGuestId;
+
     const updatedGuests = currentGuests.map((g) => {
       // 1. Direct target update
       if (g.id === id) {
@@ -2894,7 +2946,22 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         return updated;
       }
 
-      // 2. Cascade table assignment to companions/main guest in the same party
+      // 2. If a companion is confirmed, ensure its main guest is also marked confirmed
+      if (isConfirmingCompanion && companionMainId && g.id === companionMainId && g.rsvpStatus !== 'confirmed') {
+        const updatedMain: Guest = {
+          ...g,
+          rsvpStatus: 'confirmed',
+          confirmedPasses: Math.max(g.confirmedPasses || 0, g.totalPasses || 2),
+          assignedTable: groupNewTable !== undefined && groupIdsToSyncTable.includes(g.id) ? groupNewTable : g.assignedTable,
+          updatedAt: new Date().toISOString().split('T')[0],
+        };
+        if (selectedGuestForGuide?.id === g.id) {
+          setSelectedGuestForGuide(updatedMain);
+        }
+        return updatedMain;
+      }
+
+      // 3. Cascade table assignment to companions/main guest in the same party
       if (groupNewTable !== undefined && groupIdsToSyncTable.includes(g.id)) {
         return {
           ...g,
@@ -2989,8 +3056,7 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const deleteGuest = async (id: string) => {
-    const currentWedding = (weddings.find((w) => w.id === activeWeddingId) || activeWedding) as Wedding;
-    const currentGuests = (currentWedding as Wedding)?.guests || guests || [];
+    const { currentGuests } = getLatestActiveWeddingAndGuests();
     
     // If deleting a main guest, unlink companions so they don't hold orphan pointers
     const updatedGuests = currentGuests
@@ -3115,10 +3181,18 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const findGuestByQuery = (query: string): Guest | undefined => {
     const q = query.trim().toLowerCase();
     if (!q) return undefined;
-    return guests.find(
+    const { currentGuests } = getLatestActiveWeddingAndGuests();
+    // 1. Exact code match first
+    const byExactCode = currentGuests.find((g) => (g.code || '').trim().toLowerCase() === q);
+    if (byExactCode) return byExactCode;
+    // 2. Exact fullName match (prefer primary guest without mainGuestId)
+    const byExactName =
+      currentGuests.find((g) => !g.mainGuestId && g.fullName.trim().toLowerCase() === q) ||
+      currentGuests.find((g) => g.fullName.trim().toLowerCase() === q);
+    if (byExactName) return byExactName;
+    // 3. Fallback partial/email match
+    return currentGuests.find(
       (g) =>
-        g.code.toLowerCase() === q ||
-        g.fullName.toLowerCase() === q ||
         g.fullName.toLowerCase().includes(q) ||
         (g.email && g.email.toLowerCase() === q)
     );
@@ -3133,25 +3207,117 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       dietaryRestrictions?: string;
       confirmedRehearsalPhotoAttendance?: boolean;
       congratulationMessage?: string;
+      companionNames?: string[];
     }
   ): Promise<{ success: boolean; guest?: Guest; message: string }> => {
-    const existingGuest = findGuestByQuery(guestCodeOrName);
+    const { currentGuests } = getLatestActiveWeddingAndGuests();
+    const existingGuest =
+      findGuestByQuery(guestCodeOrName) ||
+      (rsvpData.fullName ? findGuestByQuery(rsvpData.fullName) : undefined);
     const cleanRsvpName = formatAltibajas(rsvpData.fullName);
+    const todayIso = new Date().toISOString().split('T')[0];
+    const effectiveRsvpStatus: RsvpStatus = rsvpData.rsvpStatus === 'declined' ? 'declined' : 'confirmed';
+    const validCompNames = Array.isArray(rsvpData.companionNames)
+      ? rsvpData.companionNames.map((n) => (n || '').trim()).filter(Boolean)
+      : undefined;
 
     if (existingGuest) {
+      const confirmedCount =
+        effectiveRsvpStatus === 'confirmed'
+          ? Math.max(
+              1,
+              Number(rsvpData.confirmedPasses) || 1,
+              validCompNames ? validCompNames.length + 1 : 1
+            )
+          : 0;
+
       const updated: Guest = {
         ...existingGuest,
         fullName: cleanRsvpName || existingGuest.fullName,
-        rsvpStatus: rsvpData.rsvpStatus,
-        confirmedPasses: rsvpData.rsvpStatus === 'confirmed' ? rsvpData.confirmedPasses : 0,
+        rsvpStatus: effectiveRsvpStatus,
+        totalPasses: Math.max(existingGuest.totalPasses || 1, confirmedCount),
+        confirmedPasses: confirmedCount,
         dietaryRestrictions: rsvpData.dietaryRestrictions || existingGuest.dietaryRestrictions || 'Ninguna',
         confirmedRehearsalPhotoAttendance:
           rsvpData.confirmedRehearsalPhotoAttendance ?? existingGuest.confirmedRehearsalPhotoAttendance,
         congratulationMessage: rsvpData.congratulationMessage || existingGuest.congratulationMessage || '',
-        updatedAt: new Date().toISOString().split('T')[0],
+        updatedAt: todayIso,
       };
 
-      const updatedGuests = guests.map((g) => (g.id === existingGuest.id ? updated : g));
+      const tableToAssign =
+        updated.assignedTable && updated.assignedTable.trim() !== '' && updated.assignedTable !== 'Mesa por asignar'
+          ? updated.assignedTable
+          : 'Mesa por asignar';
+
+      let updatedGuests: Guest[];
+
+      if (validCompNames !== undefined) {
+        const existingComps = currentGuests.filter((g) => g.mainGuestId === existingGuest.id);
+
+        if (effectiveRsvpStatus === 'confirmed') {
+          const keptCompanionIds = new Set(existingComps.slice(0, validCompNames.length).map((c) => c.id));
+          const updatedCompanionsMap = new Map<string, Guest>();
+          const newCompanionsToAdd: Guest[] = [];
+
+          for (let i = 0; i < validCompNames.length; i++) {
+            const cleanCompName = formatAltibajas(validCompNames[i]);
+            if (existingComps[i]) {
+              updatedCompanionsMap.set(existingComps[i].id, {
+                ...existingComps[i],
+                fullName: cleanCompName,
+                rsvpStatus: 'confirmed',
+                totalPasses: 1,
+                confirmedPasses: 1,
+                category: updated.category || 'invitado',
+                assignedTable: tableToAssign,
+                updatedAt: todayIso,
+              });
+            } else {
+              const cleanCompCode = cleanCompName.replace(/[^a-zA-Z]/g, '').slice(0, 4).toUpperCase() || 'INV';
+              newCompanionsToAdd.push({
+                id: `g-${Date.now()}-${i}-${Math.floor(100 + Math.random() * 900)}`,
+                code: `BODA-${cleanCompCode}-${Math.floor(100 + Math.random() * 900)}`,
+                fullName: cleanCompName,
+                category: updated.category || 'invitado',
+                isProtocolParticipant: false,
+                totalPasses: 1,
+                confirmedPasses: 1,
+                rsvpStatus: 'confirmed',
+                mainGuestId: updated.id,
+                assignedTable: tableToAssign,
+                updatedAt: todayIso,
+              });
+            }
+          }
+
+          updatedGuests = currentGuests
+            .filter((g) => g.mainGuestId !== existingGuest.id || keptCompanionIds.has(g.id))
+            .map((g) => {
+              if (g.id === existingGuest.id) return updated;
+              if (updatedCompanionsMap.has(g.id)) return updatedCompanionsMap.get(g.id)!;
+              return g;
+            });
+
+          updatedGuests.push(...newCompanionsToAdd);
+        } else {
+          // Declined: mark main guest and all linked companions as declined
+          updatedGuests = currentGuests.map((g) => {
+            if (g.id === existingGuest.id) return updated;
+            if (g.mainGuestId === existingGuest.id) {
+              return {
+                ...g,
+                rsvpStatus: 'declined',
+                confirmedPasses: 0,
+                updatedAt: todayIso,
+              };
+            }
+            return g;
+          });
+        }
+      } else {
+        updatedGuests = currentGuests.map((g) => (g.id === existingGuest.id ? updated : g));
+      }
+
       await updateActiveWeddingDoc({ guests: updatedGuests });
       setSelectedGuestForGuide(updated);
 
@@ -3159,29 +3325,59 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         success: true,
         guest: updated,
         message:
-          rsvpData.rsvpStatus === 'confirmed'
-            ? `¡Gracias ${updated.fullName}! Tu asistencia ha sido confirmada en Firestore (${updated.confirmedPasses} ${
+          effectiveRsvpStatus === 'confirmed'
+            ? `¡Gracias ${updated.fullName}! Tu asistencia ha sido confirmada (${updated.confirmedPasses} ${
                 updated.confirmedPasses === 1 ? 'pase' : 'pases'
               }).`
-            : `Hemos registrado tu respuesta en la nube. ¡Gracias por acompañarnos con tus buenos deseos!`,
+            : `Hemos registrado tu respuesta. ¡Gracias por acompañarnos con tus buenos deseos!`,
       };
     } else {
       const cleanPrefix = cleanRsvpName.replace(/[^a-zA-Z]/g, '').slice(0, 4).toUpperCase() || 'INV';
+      const confirmedCount =
+        effectiveRsvpStatus === 'confirmed'
+          ? Math.max(
+              1,
+              Number(rsvpData.confirmedPasses) || 1,
+              validCompNames ? validCompNames.length + 1 : 1
+            )
+          : 0;
       const newGuest: Guest = {
         id: `g-rsvp-${Date.now()}`,
         code: `BODA-${cleanPrefix}-${Math.floor(100 + Math.random() * 900)}`,
         fullName: cleanRsvpName || 'Invitado Registrado',
         category: 'invitado',
         isProtocolParticipant: false,
-        totalPasses: rsvpData.confirmedPasses || 1,
-        confirmedPasses: rsvpData.rsvpStatus === 'confirmed' ? rsvpData.confirmedPasses || 1 : 0,
-        rsvpStatus: rsvpData.rsvpStatus,
+        totalPasses: Math.max(rsvpData.confirmedPasses || 1, confirmedCount),
+        confirmedPasses: confirmedCount,
+        rsvpStatus: effectiveRsvpStatus,
         dietaryRestrictions: rsvpData.dietaryRestrictions || 'Ninguna',
         congratulationMessage: rsvpData.congratulationMessage || '',
-        updatedAt: new Date().toISOString().split('T')[0],
+        assignedTable: 'Mesa por asignar',
+        updatedAt: todayIso,
       };
 
-      const updatedGuests = [...guests, newGuest];
+      const newCompanionsToAdd: Guest[] = [];
+      if (effectiveRsvpStatus === 'confirmed' && validCompNames && validCompNames.length > 0) {
+        for (let i = 0; i < validCompNames.length; i++) {
+          const cleanCompName = formatAltibajas(validCompNames[i]);
+          const cleanCompCode = cleanCompName.replace(/[^a-zA-Z]/g, '').slice(0, 4).toUpperCase() || 'INV';
+          newCompanionsToAdd.push({
+            id: `g-${Date.now()}-${i}-${Math.floor(100 + Math.random() * 900)}`,
+            code: `BODA-${cleanCompCode}-${Math.floor(100 + Math.random() * 900)}`,
+            fullName: cleanCompName,
+            category: 'invitado',
+            isProtocolParticipant: false,
+            totalPasses: 1,
+            confirmedPasses: 1,
+            rsvpStatus: 'confirmed',
+            mainGuestId: newGuest.id,
+            assignedTable: 'Mesa por asignar',
+            updatedAt: todayIso,
+          });
+        }
+      }
+
+      const updatedGuests = [...currentGuests, newGuest, ...newCompanionsToAdd];
       await updateActiveWeddingDoc({ guests: updatedGuests });
       setSelectedGuestForGuide(newGuest);
 
@@ -3706,10 +3902,6 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const exportAllDatabaseJson = () => {
     let weddingcraftTemplates = [];
-    try {
-      const wcStr = localStorage.getItem('weddingcraft_templates_backup');
-      if (wcStr) weddingcraftTemplates = JSON.parse(wcStr);
-    } catch {}
 
     const exportObject = {
       casanoviaVersion: '3.0.0-complete-suite',
@@ -3760,16 +3952,12 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       if (Array.isArray(parsed.weddingcraftTemplates) && parsed.weddingcraftTemplates.length > 0) {
         try {
-          localStorage.setItem('weddingcraft_templates_backup', JSON.stringify(parsed.weddingcraftTemplates));
+
         } catch {}
       }
 
       // 1. Gather all candidate weddings from imported JSON, active state, local storage, seeds, and initial data
       let storedLocalWeddings: Wedding[] = [];
-      try {
-        const stored = localStorage.getItem('casanovia_all_weddings');
-        if (stored) storedLocalWeddings = JSON.parse(stored);
-      } catch {}
 
       let hostingWeddings: Wedding[] = [];
       try {
@@ -4160,8 +4348,9 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         saveUploadedImage,
         deleteUploadedImage,
         hasWeddingUrlParam: Boolean(getRequestedWeddingIdFromUrl()),
-        isPublicHomeLanding: !Boolean(getRequestedWeddingIdFromUrl()) && viewMode === 'public' && !currentUser.isAuthenticated && !isNoviasUrlRequested(),
+        isPublicHomeLanding: !Boolean(getRequestedWeddingIdFromUrl()) && viewMode === 'public' && !currentUser.isAuthenticated && !isNoviasUrlRequested() && !isBodasUrlRequested(),
         isNoviasLanding: isNoviasUrlRequested(),
+        isBodasLanding: isBodasUrlRequested(),
         getRequestedWeddingIdFromUrl,
         isFirebaseLoading,
         isFirebaseConnected,

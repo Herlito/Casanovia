@@ -14,7 +14,7 @@ const SYSTEM_FONTS = new Set([
 ]);
 
 export const loadGoogleFont = async (fontFamily: string, weights?: number[]): Promise<void> => {
-  if (!fontFamily || typeof fontFamily !== 'string') return;
+  if (!fontFamily || typeof fontFamily !== 'string' || typeof document === 'undefined') return;
   const cleanFamily = fontFamily.trim().replace(/^['"]|['"]$/g, '');
   if (!cleanFamily || SYSTEM_FONTS.has(cleanFamily) || loadedFonts.has(cleanFamily)) {
     return;

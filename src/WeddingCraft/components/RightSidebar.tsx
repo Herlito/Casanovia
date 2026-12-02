@@ -1,132 +1,198 @@
-import React, { useState } from 'react';
-import { PropertiesPanel } from './PropertiesPanel';
-import { ThemeSelector } from './ThemeSelector';
-import { AnimationPanel } from './AnimationPanel';
-import { TemplatesPanel } from './TemplatesPanel';
-import { LibraryPanel } from './LibraryPanel';
-import { Library } from 'lucide-react';
-import { LayoutTemplate } from 'lucide-react';
-import { Wand2 } from 'lucide-react';
-import { Settings2, Palette, ChevronRight, ChevronLeft } from 'lucide-react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
+import {
+  Library,
+  LayoutTemplate,
+  Wand2,
+  Settings2,
+  Palette,
+  Layers,
+  ChevronRight,
+  ChevronLeft,
+  Loader2
+} from 'lucide-react';
 import { useEditorStore } from '../store/useEditorStore';
+import { getPanelUiState, setPanelUiState } from '../lib/panelStateCache';
 
-export const RightSidebar: React.FC<{ isMobile?: boolean }> = ({ isMobile }) => {
-  const [activeTab, setActiveTab] = useState<'properties' | 'themes' | 'animations' | 'templates' | 'library'>('properties');
+const LazyPropertiesPanel = React.lazy(() =>
+  import('./PropertiesPanel').then((m) => ({ default: m.PropertiesPanel }))
+);
+const LazyAnimationPanel = React.lazy(() =>
+  import('./AnimationPanel').then((m) => ({ default: m.AnimationPanel }))
+);
+const LazyThemeSelector = React.lazy(() =>
+  import('./ThemeSelector').then((m) => ({ default: m.ThemeSelector }))
+);
+const LazyLayersPanel = React.lazy(() =>
+  import('./LayersPanel').then((m) => ({ default: m.LayersPanel }))
+);
+const LazyTemplatesPanel = React.lazy(() =>
+  import('./TemplatesPanel').then((m) => ({ default: m.TemplatesPanel }))
+);
+const LazyLibraryPanel = React.lazy(() =>
+  import('./LibraryPanel').then((m) => ({ default: m.LibraryPanel }))
+);
+
+export type RightInspectorTab =
+  | 'properties'
+  | 'animations'
+  | 'themes'
+  | 'layers'
+  | 'templates'
+  | 'library';
+
+interface RightSidebarProps {
+  isMobile?: boolean;
+  activeTab?: RightInspectorTab;
+  onTabChange?: (tab: RightInspectorTab) => void;
+}
+
+const INSPECTOR_TABS: {
+  id: RightInspectorTab;
+  label: string;
+  shortLabel: string;
+  icon: React.ReactNode;
+}[] = [
+  { id: 'properties', label: 'Propiedades', shortLabel: 'Props', icon: <Settings2 className="w-3.5 h-3.5" /> },
+  { id: 'animations', label: 'Animar', shortLabel: 'Animar', icon: <Wand2 className="w-3.5 h-3.5" /> },
+  { id: 'themes', label: 'Estilos', shortLabel: 'Estilos', icon: <Palette className="w-3.5 h-3.5" /> },
+  { id: 'layers', label: 'Capas', shortLabel: 'Capas', icon: <Layers className="w-3.5 h-3.5" /> },
+  { id: 'templates', label: 'Plantillas', shortLabel: 'Plant.', icon: <LayoutTemplate className="w-3.5 h-3.5" /> },
+  { id: 'library', label: 'Librería', shortLabel: 'Librería', icon: <Library className="w-3.5 h-3.5" /> }
+];
+
+const PanelFallback = () => (
+  <div className="h-full flex items-center justify-center p-6 text-slate-400">
+    <Loader2 className="w-4 h-4 animate-spin" />
+  </div>
+);
+
+export const RightSidebar: React.FC<RightSidebarProps> = ({
+  isMobile,
+  activeTab: controlledTab,
+  onTabChange
+}) => {
+  const [internalTab, setInternalTab] = useState<RightInspectorTab>('properties');
+  const activeTab = controlledTab ?? internalTab;
+  const setActiveTab = (tab: RightInspectorTab) => {
+    setInternalTab(tab);
+    onTabChange?.(tab);
+  };
+
   const rightSidebarCollapsed = useEditorStore((state) => state.rightSidebarCollapsed);
   const setRightSidebarCollapsed = useEditorStore((state) => state.setRightSidebarCollapsed);
+  const isCollapsedDesktop = !isMobile && rightSidebarCollapsed;
 
-  if (!isMobile && rightSidebarCollapsed) {
-    return (
-      <div className="hidden md:flex flex-col h-full items-center py-3 px-1 bg-[#EBEBEB] rounded-2xl shadow-[6px_6px_12px_#d1d1d1,-6px_-6px_12px_#ffffff] transition-all">
-        <button
-          type="button"
-          onClick={() => setRightSidebarCollapsed(false)}
-          className="p-2 bg-[#EBEBEB] hover:bg-white/80 active:shadow-[inset_2px_2px_4px_#d1d1d1] rounded-2xl text-gray-700 transition-all flex flex-col items-center gap-1 cursor-pointer"
-          title="Expandir panel de propiedades"
-        >
-          <ChevronLeft className="w-4 h-4 text-gray-700" />
-          <Settings2 className="w-3.5 h-3.5 text-gray-500 mt-2" />
-          <span className="text-[9px] font-bold text-gray-500 [writing-mode:vertical-rl] tracking-wider mt-1">
-            PROPIEDADES
-          </span>
-        </button>
-      </div>
-    );
-  }
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const panelCacheKey = `right:${activeTab}`;
+
+  // Restore scroll position when switching tabs or re-expanding inspector
+  useEffect(() => {
+    if (isCollapsedDesktop) return;
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const saved = getPanelUiState(panelCacheKey);
+    container.scrollTop = typeof saved.scrollTop === 'number' ? saved.scrollTop : 0;
+  }, [panelCacheKey, isCollapsedDesktop]);
+
+  const renderActivePanel = () => {
+    switch (activeTab) {
+      case 'properties':
+        return <LazyPropertiesPanel />;
+      case 'animations':
+        return (
+          <div className="wc-animations h-full">
+            <LazyAnimationPanel />
+          </div>
+        );
+      case 'themes':
+        return <LazyThemeSelector />;
+      case 'layers':
+        return <LazyLayersPanel isMobile />;
+      case 'templates':
+        return <LazyTemplatesPanel cacheKey="right:templates" />;
+      case 'library':
+        return <LazyLibraryPanel />;
+      default:
+        return null;
+    }
+  };
 
   return (
-    <div className={`flex flex-col h-full wc-right-sidebar overflow-hidden ${isMobile ? "w-full bg-transparent border-none rounded-none m-0" : "w-80 bg-[#EBEBEB]/80 backdrop-blur-2xl border border-transparent rounded-2xl shadow-[6px_6px_12px_#d1d1d1,-6px_-6px_12px_#ffffff] m-1 ml-0"}`}>
-      {/* Tabs Header */}
-      <div className="flex items-center border-b border-gray-200/50 bg-[#EBEBEB]/50 backdrop-blur-xl shrink-0 p-1.5 gap-1">
-        <button 
-          className={`flex-1 py-2 rounded-md text-[11px] font-semibold flex items-center justify-center space-x-1.5 transition-all ${
-            activeTab === 'properties' 
-              ? 'bg-[#EBEBEB] shadow-[6px_6px_12px_#d1d1d1,-6px_-6px_12px_#ffffff] text-gray-800 border border-gray-200/50' 
-              : 'text-gray-500 hover:bg-gray-100/50 border border-transparent'
-          }`}
-          onClick={() => setActiveTab('properties')}
-        >
-          <Settings2 className="w-3.5 h-3.5" />
-          <span>Props</span>
-        </button>
-        <button 
-          className={`flex-1 py-2 rounded-md text-[11px] font-semibold flex items-center justify-center space-x-1.5 transition-all ${
-            activeTab === 'animations' 
-              ? 'bg-[#EBEBEB] shadow-[6px_6px_12px_#d1d1d1,-6px_-6px_12px_#ffffff] text-gray-800 border border-gray-200/50' 
-              : 'text-gray-500 hover:bg-gray-100/50 border border-transparent'
-          }`}
-          onClick={() => setActiveTab('animations')}
-        >
-          <Wand2 className="w-3.5 h-3.5" />
-          <span>Animar</span>
-        </button>
-        <button 
-          className={`flex-1 py-2 rounded-md text-[11px] font-semibold flex items-center justify-center space-x-1.5 transition-all ${
-            activeTab === 'themes' 
-              ? 'bg-[#EBEBEB] shadow-[6px_6px_12px_#d1d1d1,-6px_-6px_12px_#ffffff] text-gray-800 border border-gray-200/50' 
-              : 'text-gray-500 hover:bg-gray-100/50 border border-transparent'
-          }`}
-          onClick={() => setActiveTab('themes')}
-        >
-          <Palette className="w-3.5 h-3.5" />
-          <span>Estilos</span>
-        </button>
-
-        <button 
-          className={`flex-1 py-2 rounded-md text-[11px] font-semibold flex items-center justify-center space-x-1.5 transition-all ${
-            activeTab === 'templates' 
-              ? 'bg-[#EBEBEB] shadow-[6px_6px_12px_#d1d1d1,-6px_-6px_12px_#ffffff] text-gray-800 border border-gray-200/50' 
-              : 'text-gray-500 hover:bg-gray-100/50 border border-transparent'
-          }`}
-          onClick={() => setActiveTab('templates')}
-        >
-          <LayoutTemplate className="w-3.5 h-3.5" />
-          <span className="hidden xl:inline">Plantillas</span>
-        </button>
-
-        <button 
-          className={`flex-1 py-2 rounded-md text-[11px] font-semibold flex items-center justify-center space-x-1.5 transition-all ${
-            activeTab === 'library' 
-              ? 'bg-[#EBEBEB] shadow-[6px_6px_12px_#d1d1d1,-6px_-6px_12px_#ffffff] text-gray-800 border border-gray-200/50' 
-              : 'text-gray-500 hover:bg-gray-100/50 border border-transparent'
-          }`}
-          onClick={() => setActiveTab('library')}
-        >
-          <Library className="w-3.5 h-3.5" />
-          <span className="hidden xl:inline">Librería</span>
-        </button>
-
-        {!isMobile && (
+    <div className="flex h-full shrink-0">
+      {/* Narrow expand strip when desktop inspector is collapsed */}
+      {isCollapsedDesktop && (
+        <div className="hidden md:flex flex-col h-full items-center py-3 px-1.5 bg-white border-l border-slate-200 w-[44px] shrink-0">
           <button
             type="button"
-            onClick={() => setRightSidebarCollapsed(true)}
-            className="p-1 hover:bg-white/80 active:shadow-[inset_2px_2px_4px_#d1d1d1] rounded-xl text-gray-500 hover:text-gray-800 transition-all cursor-pointer ml-0.5 shrink-0"
-            title="Ocultar panel para mayor espacio en el canvas"
+            onClick={() => setRightSidebarCollapsed(false)}
+            className="p-2 hover:bg-slate-100 rounded-xl text-slate-600 hover:text-slate-900 transition-colors flex flex-col items-center gap-2 cursor-pointer"
+            title="Expandir inspector de propiedades"
           >
-            <ChevronRight className="w-4 h-4" />
+            <ChevronLeft className="w-4 h-4" />
+            <Settings2 className="w-4 h-4 text-[#6A2534]" />
+            <span className="text-[9px] font-bold text-slate-500 [writing-mode:vertical-rl] tracking-wider">
+              INSPECTOR
+            </span>
           </button>
-        )}
-      </div>
-      {/* Tab Content */}
-      <div className="flex-1 overflow-hidden relative">
-        <div className={`absolute inset-0 transition-opacity duration-200 ${activeTab === 'properties' ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'}`}>
-          <PropertiesPanel />
         </div>
-        <div className={`absolute inset-0 transition-opacity duration-200 ${activeTab === 'themes' ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'}`}>
-          <ThemeSelector />
-        </div>
-        <div className={`absolute inset-0 transition-opacity duration-200 ${activeTab === 'animations' ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'}`}>
-          <AnimationPanel />
-        </div>
+      )}
 
-        <div className={`absolute inset-0 transition-opacity duration-200 ${activeTab === 'templates' ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'}`}>
-          <TemplatesPanel />
-        </div>
+      {/* Controlled unmounting: inactive tabs and collapsed inspector are unmounted to free RAM/DOM */}
+      {!isCollapsedDesktop && (
+        <aside
+          aria-label="Panel derecho de propiedades"
+          className={`flex flex-col h-full wc-right-sidebar overflow-hidden bg-white ${
+            isMobile ? 'w-full' : 'w-80 border-l border-slate-200'
+          }`}
+        >
+          {/* 6 Inspector Tabs Header */}
+          <div className="border-b border-slate-200 bg-slate-50/70 shrink-0 px-1.5 pt-1.5 pb-1 flex items-center gap-1">
+            <div className="flex-1 grid grid-cols-6 gap-0.5">
+              {INSPECTOR_TABS.map((tab) => {
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    title={tab.label}
+                    className={`py-1.5 px-1 rounded-lg text-[10px] font-semibold flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
+                      isActive
+                        ? 'bg-white text-[#6A2534] border border-slate-200 shadow-2xs'
+                        : 'text-slate-500 hover:text-slate-800 hover:bg-white/60 border border-transparent'
+                    }`}
+                  >
+                    {tab.icon}
+                    <span className="truncate max-w-full leading-none">{tab.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
 
-        <div className={`absolute inset-0 transition-opacity duration-200 ${activeTab === 'library' ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'}`}>
-          <LibraryPanel />
-        </div>
-      </div>
+            {!isMobile && (
+              <button
+                type="button"
+                onClick={() => setRightSidebarCollapsed(true)}
+                className="p-1.5 hover:bg-slate-200/60 rounded-lg text-slate-500 hover:text-slate-800 transition-colors cursor-pointer shrink-0"
+                title="Ocultar inspector para ampliar el lienzo"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          {/* Active Tab Content (lazy-loaded + scroll state preserved across tab switches) */}
+          <div
+            ref={scrollContainerRef}
+            onScroll={(e) => setPanelUiState(panelCacheKey, { scrollTop: e.currentTarget.scrollTop })}
+            className="flex-1 overflow-y-auto wc-thin-scroll relative bg-white"
+          >
+            <Suspense fallback={<PanelFallback />}>
+              {renderActivePanel()}
+            </Suspense>
+          </div>
+        </aside>
+      )}
     </div>
   );
 };

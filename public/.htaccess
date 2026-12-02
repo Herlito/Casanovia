@@ -1,0 +1,31 @@
+DirectoryIndex index.php index.html
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+
+  # Servir dinámicamente mediante index.php cuando ?boda= (o index.html?boda=) está presente para generar Open Graph / meta tags
+  RewriteCond %{QUERY_STRING} (^|&)(boda|wedding|w|evento)= [NC]
+  RewriteRule ^(index\.html)?$ index.php [QSA,L]
+
+  # Allow direct access to physical files and directories (like uploads, cpanel-backend, api, assets, etc.)
+  RewriteCond %{REQUEST_FILENAME} -f [OR]
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [L]
+
+  # Redirect all SPA routes (e.g. /invitacion/*, /weddingcraft, /bodas) to index.php
+  RewriteRule ^ index.php [QSA,L]
+</IfModule>
+
+<IfModule mod_headers.c>
+  Header set Access-Control-Allow-Origin "*"
+  Header set Access-Control-Allow-Methods "GET, POST, OPTIONS, DELETE, PUT"
+  Header set Access-Control-Allow-Headers "Content-Type, Authorization, X-Requested-With"
+</IfModule>
+
+<IfModule mod_mime.c>
+  AddType audio/mpeg .mp3
+  AddType audio/wav .wav
+  AddType audio/ogg .ogg .oga
+  AddType audio/mp4 .m4a
+</IfModule>

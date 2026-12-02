@@ -12,22 +12,7 @@ export const WeddingThemeWrapper: React.FC<WeddingThemeWrapperProps> = ({ childr
   const rawEventId = activeWedding?.id || activeWeddingId || (settings as any)?.id || 'demo_event';
   const targetEventId = normalizeToCanonicalSlug(rawEventId);
 
-  // Prepare fallbackData with publishedDesign from active wedding object
-  const fallbackData = {
-    eventId: targetEventId,
-    coupleNames: settings?.coupleNames?.includes(' & ')
-      ? (settings.coupleNames.split(' & ') as [string, string])
-      : [settings?.groomName || 'Novio', settings?.brideName || 'Novia'],
-    eventDate: settings?.weddingDate,
-    venueName: settings?.receptionVenue?.name || settings?.ceremonyVenue?.name || 'Salón de Recepciones',
-    venueAddress: settings?.receptionVenue?.address || settings?.ceremonyVenue?.address || '',
-    romanticQuote: settings?.romanticQuote,
-    receptionVenue: settings?.receptionVenue,
-    ceremonyVenue: settings?.ceremonyVenue,
-    publishedDesign: activeWedding?.weddingCraftDesign || (settings as any)?.weddingCraftDesign,
-  };
-
-  const { document: syncedDesign } = useSyncedInvitationDesign(targetEventId, fallbackData);
+  const { document: syncedDesign, isLoading } = useSyncedInvitationDesign(targetEventId);
 
   // Exact canvas width designed in WeddingCraft Design (defaults to 720)
   const canvasWidth = syncedDesign?.canvas?.width || 720;
@@ -60,6 +45,19 @@ export const WeddingThemeWrapper: React.FC<WeddingThemeWrapperProps> = ({ childr
       '--wedding-border': currentWeddingTheme.borderSoft,
     } as React.CSSProperties;
   }, [currentWeddingTheme, isCustomThemeActive, canvasWidth, webBgColor]);
+
+  // Don't render while loading - display Casanovia logo directly without effects or shadows
+  if (isLoading) {
+    return (
+      <div className="w-full min-h-screen flex items-center justify-center bg-[#EBEBEB]">
+        <img
+          src="/casanovia.svg"
+          alt="Casanovia Logo"
+          className="w-[180px] sm:w-[240px] h-auto object-contain"
+        />
+      </div>
+    );
+  }
 
   return (
     <div 

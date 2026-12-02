@@ -14,6 +14,66 @@ try {
     }
 } catch (Exception $e) {}
 
+/**
+ * Resuelve y retorna el diseño autoritativo más completo de una boda,
+ * priorizando plantillas activas ricas ("Terracota", 32 elementos) sobre borradores viejos ("JLByR", 5 elementos).
+ */
+function resolveWeddingDesignForEvent($pdo, $wId, $cleanWithoutDate, $targetParam, $targetCanonical) {
+    // 1. Snapshot estático directo
+    $staticFile = dirname(dirname(__DIR__)) . '/published_invitations/' . $targetCanonical . '.json';
+    if (file_exists($staticFile) && filesize($staticFile) > 100) {
+        $staticData = @json_decode(@file_get_contents($staticFile), true);
+        $sDoc = $staticData['design']['document'] ?? $staticData['document'] ?? null;
+        if (!empty($sDoc['pages'][0]['elements']) && count($sDoc['pages'][0]['elements']) >= 10) {
+            return $sDoc;
+        }
+    }
+
+    $bestDoc = null;
+    $maxScore = -1;
+
+    // 2. Buscar en weddingcraft_designs
+    try {
+        $stD = $pdo->prepare("SELECT document_json FROM weddingcraft_designs WHERE wedding_id = ? OR id = ? OR wedding_id = ? OR id = ? OR wedding_id LIKE ? ORDER BY is_published DESC, updated_at DESC LIMIT 3");
+        $stD->execute([$wId, $targetParam, $targetCanonical, 'pub_' . $targetCanonical, '%' . $cleanWithoutDate . '%']);
+        while ($dRow = $stD->fetch()) {
+            $doc = json_decode($dRow['document_json'] ?? '{}', true);
+            if ($doc) {
+                $score = count($doc['pages'][0]['elements'] ?? $doc['elements'] ?? []) * 10;
+                $txt = json_encode($doc);
+                if (stripos($txt, 'jlbyr') !== false) $score -= 60;
+                if (stripos($txt, 'corintios') !== false) $score += 100;
+                if ($score > $maxScore) {
+                    $maxScore = $score;
+                    $bestDoc = $doc;
+                }
+            }
+        }
+    } catch (Exception $e) {}
+
+    // 3. Buscar en weddingcraft_templates (por si "Terracota" está en plantillas)
+    try {
+        $tplStmt = $pdo->query("SELECT template_json, name FROM weddingcraft_templates ORDER BY updated_at DESC");
+        while ($tRow = $tplStmt->fetch()) {
+            $tDoc = json_decode($tRow['template_json'] ?? '{}', true);
+            if ($tDoc) {
+                $tName = strtolower($tRow['name'] ?? '');
+                $txt = json_encode($tDoc);
+                $score = count($tDoc['pages'][0]['elements'] ?? $tDoc['elements'] ?? []) * 10;
+                if (strpos($tName, 'terracota') !== false) $score += 80;
+                if (stripos($txt, 'corintios') !== false) $score += 100;
+                if (stripos($txt, 'pamela') !== false) $score += 50;
+                if ($score > $maxScore) {
+                    $maxScore = $score;
+                    $bestDoc = $tDoc;
+                }
+            }
+        }
+    } catch (Exception $e) {}
+
+    return $bestDoc;
+}
+
 if ($method === 'GET') {
     $id = $_GET['id'] ?? null;
     $slug = $_GET['slug'] ?? null;
@@ -21,25 +81,50 @@ if ($method === 'GET') {
 
     if ($targetParam) {
         $cleanId = preg_replace('/[-_]\d+$/', '', str_replace(['boda-', 'wedding-'], '', $targetParam));
-        $cleanWithoutDate = preg_replace('/^\d{4}-/', '', $cleanId);
+        $cleanWithoutDate = preg_replace('/^\d{4}-?/', '', $cleanId);
+        $targetCanonical = computeEventSlug($targetParam, null);
+        $targetNoHyphen = str_replace(['-', '_'], '', $targetParam);
+        
+        // Extraer posibles partes de nombres
         $parts = preg_split('/[-_yY\s]+/', $cleanWithoutDate);
         $parts = array_values(array_filter($parts, function($p) { return strlen($p) >= 3; }));
         $name1 = $parts[0] ?? '';
         $name2 = $parts[1] ?? '';
 
-        // 1. Buscar en SQLite
+        // Si viene como 'pamelajesus' sin separadores, intentar detectar 'pamela'
+        if (empty($name2) && strlen($cleanWithoutDate) >= 6) {
+            if (preg_match('/^(pamela|erika|arianna|luciana|sofia|valeria|zenaida|ana)(.*)$/i', $cleanWithoutDate, $mNames)) {
+                $name1 = $mNames[1];
+                $name2 = $mNames[2];
+            }
+        }
+
+        // 1. Buscar en SQLite con alta tolerancia
         $stmt = $pdo->prepare("SELECT * FROM weddings WHERE (
             id = ? 
             OR slug = ? 
+            OR id = ?
+            OR slug = ?
+            OR id = ?
+            OR slug = ?
             OR id LIKE ? 
+            OR slug LIKE ?
             OR couple_names LIKE ? 
+            OR (? != '' AND couple_names LIKE ?)
             OR (? != '' AND ? != '' AND couple_names LIKE ? AND couple_names LIKE ?)
-        ) LIMIT 1");
+        ) ORDER BY updated_at DESC LIMIT 1");
         $stmt->execute([
             $targetParam, 
             $targetParam, 
-            '%' . $cleanId . '%', 
+            $targetCanonical,
+            $targetCanonical,
+            $targetNoHyphen,
+            $targetNoHyphen,
+            '%' . $cleanWithoutDate . '%', 
             '%' . $cleanWithoutDate . '%',
+            '%' . $cleanWithoutDate . '%',
+            $name1,
+            '%' . $name1 . '%',
             $name1, 
             $name2, 
             '%' . $name1 . '%', 
@@ -48,23 +133,66 @@ if ($method === 'GET') {
         $row = $stmt->fetch();
         if ($row) {
             $parsed = json_decode($row['wedding_data_json'] ?? '{}', true) ?: [];
-            if (!empty($parsed['id'])) {
+            if (!empty($parsed['id']) || !empty($row['id'])) {
+                if (empty($parsed['id'])) $parsed['id'] = $row['id'];
+                // Adjuntar diseño autoritativo si existe
+                $bestDesign = resolveWeddingDesignForEvent($pdo, $row['id'], $cleanWithoutDate, $targetParam, $targetCanonical);
+                if ($bestDesign) {
+                    $parsed['weddingCraftDesign'] = $bestDesign;
+                }
                 sendJson(['success' => true, 'wedding' => $parsed]);
             }
         }
 
+        // 1.1 Si aún no se encontró, escanear bodas calculando su slug canónico
+        try {
+            $allWeddingsStmt = $pdo->query("SELECT * FROM weddings");
+            while ($wRow = $allWeddingsStmt->fetch()) {
+                $parsed = json_decode($wRow['wedding_data_json'] ?? '{}', true) ?: [];
+                $computed = computeEventSlug($wRow['couple_names'] ?? $parsed['coupleNames'] ?? '', $wRow['wedding_date'] ?? $parsed['weddingDate'] ?? null);
+                $wId = $wRow['id'] ?? $parsed['id'] ?? '';
+                $wSlug = $wRow['slug'] ?? $parsed['slug'] ?? '';
+
+                if (
+                    $computed === $targetCanonical ||
+                    $computed === $targetParam ||
+                    str_replace(['-', '_'], '', $computed) === $targetNoHyphen ||
+                    $wId === $targetParam ||
+                    str_replace(['-', '_'], '', $wId) === $targetNoHyphen ||
+                    $wSlug === $targetParam ||
+                    str_replace(['-', '_'], '', $wSlug) === $targetNoHyphen ||
+                    ($cleanWithoutDate && stripos($computed, $cleanWithoutDate) !== false) ||
+                    ($name1 && stripos($wRow['couple_names'] ?? '', $name1) !== false)
+                ) {
+                    if (empty($parsed['id'])) $parsed['id'] = $wId ?: $computed;
+                    $bestDesign = resolveWeddingDesignForEvent($pdo, $wId, $cleanWithoutDate, $targetParam, $targetCanonical);
+                    if ($bestDesign) {
+                        $parsed['weddingCraftDesign'] = $bestDesign;
+                    }
+                    sendJson(['success' => true, 'wedding' => $parsed]);
+                }
+            }
+        } catch (Exception $e) {}
+
         // 2. Buscar en archivo JSON individual en data/weddings/{weddingId}.json
-        $filePath = $base . '/weddings/' . $targetParam . '.json';
-        if (file_exists($filePath) && filesize($filePath) > 10) {
-            $wData = json_decode(file_get_contents($filePath), true);
-            if ($wData) sendJson(['success' => true, 'wedding' => $wData]);
+        $candidatePaths = [
+            $base . '/weddings/' . $targetParam . '.json',
+            $base . '/weddings/' . $targetCanonical . '.json',
+            $base . '/weddings/' . $targetNoHyphen . '.json',
+            $base . '/weddings/' . $cleanId . '.json'
+        ];
+        foreach ($candidatePaths as $filePath) {
+            if (file_exists($filePath) && filesize($filePath) > 10) {
+                $wData = json_decode(file_get_contents($filePath), true);
+                if ($wData) sendJson(['success' => true, 'wedding' => $wData]);
+            }
         }
 
         // Buscar por coincidencia aproximada de archivo
         $weddingFiles = glob($base . '/weddings/*.json');
         foreach ($weddingFiles as $wf) {
             $baseName = basename($wf, '.json');
-            if ($cleanId && stripos($baseName, $cleanId) !== false) {
+            if ($cleanWithoutDate && stripos($baseName, $cleanWithoutDate) !== false) {
                 $wData = json_decode(file_get_contents($wf), true);
                 if ($wData) sendJson(['success' => true, 'wedding' => $wData]);
             }
@@ -78,7 +206,7 @@ if ($method === 'GET') {
                 foreach ($seedData['weddings'] as $w) {
                     $wId = $w['id'] ?? '';
                     $wSlug = $w['slug'] ?? '';
-                    if ($wId === $targetParam || $wSlug === $targetParam || ($cleanId && stripos($wId, $cleanId) !== false)) {
+                    if ($wId === $targetParam || $wSlug === $targetParam || $wId === $targetCanonical || ($cleanWithoutDate && stripos($wId, $cleanWithoutDate) !== false)) {
                         sendJson(['success' => true, 'wedding' => $w]);
                     }
                 }

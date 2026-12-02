@@ -32,3 +32,10 @@ When generating or modifying UI components, follow these standard Tailwind utili
 - Use `transition-all` or `transition-all duration-300` on elements with shadow changes.
 - Ensure inputs and buttons share the same background color (`bg-[#EBEBEB]`) as the canvas, relying on shadows to create depth.
 - Labels should generally be `text-[11px] font-bold text-gray-500 uppercase tracking-wider`.
+
+## REGLA NO NEGOCIABLE: Actualizaciones y Despliegues
+**Todas las actualizaciones que se realicen de hoy en adelante, NUNCA deben modificar, sobrescribir ni eliminar las bases de datos ni los usuarios existentes.**
+
+- **Paquetes `.tar.gz` y scripts de despliegue**: Está estrictamente prohibido incluir `api/data/`, `api/data/users/`, `api/data/weddings/`, `*.sqlite*`, `*.db*`, `*.sql`, `seed.json`, `system_users.json`, `uploads/` o cualquier archivo de datos/usuarios dentro de paquetes de actualización.
+- **Frontend y API**: Ninguna inicialización automática al arrancar (`initUsersSync`, `checkSelfHostedSeed`, `saveUsersBulkToHosting`, etc.) debe sobrescribir usuarios existentes en `system_users.json` ni en la tabla `users`. Toda lectura o sincronización debe fusionar registros preservando íntegramente los usuarios y bases de datos existentes.
+

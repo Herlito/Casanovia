@@ -106,7 +106,7 @@ export const RsvpFullScreenModal: React.FC<RsvpFullScreenModalProps> = ({ isOpen
     if (selectedGuestForGuide) {
       setFullName(selectedGuestForGuide.fullName);
       setInvitationCode(selectedGuestForGuide.code || '');
-      setRsvpStatus(selectedGuestForGuide.rsvpStatus || 'confirmed');
+      setRsvpStatus(selectedGuestForGuide.rsvpStatus === 'declined' ? 'declined' : 'confirmed');
       setConfirmedPasses(selectedGuestForGuide.confirmedPasses || selectedGuestForGuide.totalPasses || 1);
       setMaxPassesAvailable(selectedGuestForGuide.totalPasses || 2);
       if (selectedGuestForGuide.dietaryRestrictions) {
@@ -163,9 +163,7 @@ export const RsvpFullScreenModal: React.FC<RsvpFullScreenModalProps> = ({ isOpen
     setShowSuggestions(false);
     setMaxPassesAvailable(guest.totalPasses || 2);
     setConfirmedPasses(guest.confirmedPasses || guest.totalPasses || 1);
-    if (guest.rsvpStatus) {
-      setRsvpStatus(guest.rsvpStatus);
-    }
+    setRsvpStatus(guest.rsvpStatus === 'declined' ? 'declined' : 'confirmed');
     if (guest.congratulationMessage) {
       setMessage(guest.congratulationMessage);
     }
@@ -182,7 +180,7 @@ export const RsvpFullScreenModal: React.FC<RsvpFullScreenModalProps> = ({ isOpen
         setFullName(matched.fullName);
         setMaxPassesAvailable(matched.totalPasses || 1);
         setConfirmedPasses(matched.confirmedPasses || matched.totalPasses || 1);
-        if (matched.rsvpStatus) setRsvpStatus(matched.rsvpStatus);
+        setRsvpStatus(matched.rsvpStatus === 'declined' ? 'declined' : 'confirmed');
       }
     } else {
       setSelectedGuestForGuide(null);
@@ -205,7 +203,7 @@ export const RsvpFullScreenModal: React.FC<RsvpFullScreenModalProps> = ({ isOpen
       setInvitationCode(matched.code || '');
       setMaxPassesAvailable(matched.totalPasses || 2);
       setConfirmedPasses(matched.confirmedPasses || matched.totalPasses || 1);
-      if (matched.rsvpStatus) setRsvpStatus(matched.rsvpStatus);
+      setRsvpStatus(matched.rsvpStatus === 'declined' ? 'declined' : 'confirmed');
     }
   };
 
@@ -219,8 +217,10 @@ export const RsvpFullScreenModal: React.FC<RsvpFullScreenModalProps> = ({ isOpen
       return;
     }
 
+    const effectiveRsvpStatus: RsvpStatus = rsvpStatus === 'declined' ? 'declined' : 'confirmed';
+
     // Verify companion names are provided and non-empty
-    if (rsvpStatus === 'confirmed' && confirmedPasses > 1) {
+    if (effectiveRsvpStatus === 'confirmed' && confirmedPasses > 1) {
       const neededCompanions = confirmedPasses - 1;
       for (let i = 0; i < neededCompanions; i++) {
         if (!companionNames[i] || !companionNames[i].trim()) {
@@ -243,75 +243,29 @@ export const RsvpFullScreenModal: React.FC<RsvpFullScreenModalProps> = ({ isOpen
         ? `${message ? message.trim() + '\n\n' : ''}🎵 Canción sugerida: ${songSuggestion.trim()}`
         : message.trim();
 
+      const trimmedCompanions =
+        effectiveRsvpStatus === 'confirmed'
+          ? companionNames.slice(0, Math.max(0, Number(confirmedPasses) - 1)).map((c) => c.trim()).filter(Boolean)
+          : [];
+
       const result = await submitGuestRsvp(invitationCode || fullName, {
         fullName: fullName.trim(),
-        rsvpStatus,
-        confirmedPasses: rsvpStatus === 'confirmed' ? Number(confirmedPasses) : 0,
+        rsvpStatus: effectiveRsvpStatus,
+        confirmedPasses: effectiveRsvpStatus === 'confirmed' ? Number(confirmedPasses) : 0,
         dietaryRestrictions: finalDiet,
         confirmedRehearsalPhotoAttendance: selectedGuestForGuide?.isProtocolParticipant ? Boolean(confirmedRehearsalPhotos) : false,
         congratulationMessage: fullCongratulation,
+        companionNames: trimmedCompanions,
       });
 
       if (result.success) {
-        // Save companions if any, and if confirmed
-        if (rsvpStatus === 'confirmed' && result.guest) {
-          const mainGuestId = result.guest.id;
-          const existingComps = guests.filter(g => g.mainGuestId === mainGuestId);
-
-          for (let i = 0; i < companionNames.length; i++) {
-            const compName = companionNames[i]?.trim();
-            if (compName) {
-              if (existingComps[i]) {
-                // Update existing companion name and sync status
-                await updateGuest(existingComps[i].id, {
-                  fullName: compName,
-                  rsvpStatus: 'confirmed',
-                  confirmedPasses: 1,
-                  category: result.guest.category || 'invitado',
-                  assignedTable: result.guest.assignedTable || 'Mesa por asignar'
-                });
-              } else {
-                // Add new companion linked to this main guest
-                await addGuest({
-                  fullName: compName,
-                  code: '',
-                  category: result.guest.category || 'invitado',
-                  isProtocolParticipant: false,
-                  totalPasses: 1,
-                  confirmedPasses: 1,
-                  rsvpStatus: 'confirmed',
-                  mainGuestId: mainGuestId,
-                  assignedTable: result.guest.assignedTable || 'Mesa por asignar'
-                });
-              }
-            }
-          }
-
-          // If there were more companions historically, delete the unused ones
-          if (existingComps.length > companionNames.length) {
-            for (let i = companionNames.length; i < existingComps.length; i++) {
-              await deleteGuest(existingComps[i].id);
-            }
-          }
-        } else if (rsvpStatus === 'declined' && result.guest) {
-          // Sync decline to companions too
-          const mainGuestId = result.guest.id;
-          const existingComps = guests.filter(g => g.mainGuestId === mainGuestId);
-          for (const comp of existingComps) {
-            await updateGuest(comp.id, {
-              rsvpStatus: 'declined',
-              confirmedPasses: 0
-            });
-          }
-        }
-
         // Generate or retrieve digital guest pass idempotently
-        if (rsvpStatus === 'confirmed' && result.guest && currentWedding) {
+        if (effectiveRsvpStatus === 'confirmed' && result.guest && currentWedding) {
           try {
             const pass = await getOrCreateDigitalGuestPass(
               currentWedding,
               result.guest,
-              companionNames.filter(Boolean)
+              trimmedCompanions
             );
             setGeneratedPass(pass);
             setDeviceExistingPass(pass);

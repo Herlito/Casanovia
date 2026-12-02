@@ -6,7 +6,7 @@ export const CanvasWishesWall: React.FC<{
   el: CanvasElement;
   commonProps: any;
   theme?: any;
-}> = ({ el, commonProps, theme }) => {
+}> = React.memo(({ el, commonProps, theme }) => {
   const groupRef = useRef<any>(null);
 
   const style = el?.style || {};
@@ -57,6 +57,8 @@ export const CanvasWishesWall: React.FC<{
         shadowColor="rgba(0,0,0,0.06)"
         shadowBlur={10}
         shadowOffset={{ x: 0, y: 4 }}
+        shadowForStrokeEnabled={false}
+        perfectDrawEnabled={false}
       />
 
       {/* Header Badge */}
@@ -168,4 +170,4 @@ export const CanvasWishesWall: React.FC<{
       )}
     </Group>
   );
-};
+});

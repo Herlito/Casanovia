@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Efecto Pétalos Cayendo</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    body {
+      overflow: hidden;
+      background: linear-gradient(to bottom, #1a0b1c, #3d1635); /* Fondo oscuro para resaltar los pétalos */
+      height: 100vh;
+    }
+    canvas {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvasPetalos"></canvas>
+
+  <script>
+    const canvas = document.getElementById('canvasPetalos');
+    const ctx = canvas.getContext('2d');
+
+    // Ajustar el tamaño del lienzo a la ventana
+    function ajustarTamaño() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', ajustarTamaño);
+    ajustarTamaño();
+
+    const cantidadPetalos = 60; // Número de pétalos en pantalla
+    const petalos = [];
+
+    // Paleta de colores (tonos rosa/cerezo)
+    const colores = ['#ffb7c5', '#ff9eb5', '#ff809f', '#ffcce0', '#f48fb1'];
+
+    class Petalo {
+      constructor() {
+        this.reiniciar(true);
+      }
+
+      reiniciar(inicio = false) {
+        this.x = Math.random() * canvas.width;
+        // Si es el inicio, se reparten por toda la pantalla; si no, nacen arriba
+        this.y = inicio ? Math.random() * canvas.height : -20;
+        this.tamaño = Math.random() * 10 + 8; // Tamaño entre 8px y 18px
+        this.velocidadY = Math.random() * 1.5 + 1; // Velocidad de caída
+        this.velocidadX = Math.random() * 1 - 0.5; // Deriva lateral
+        this.angulo = Math.random() * Math.PI * 2;
+        this.velocidadGiro = Math.random() * 0.03 - 0.015;
+        this.oscilacion = Math.random() * 0.02 + 0.01;
+        this.pasoOscilacion = Math.random() * Math.PI * 2;
+        this.color = colores[Math.floor(Math.random() * colores.length)];
+        this.opacidad = Math.random() * 0.4 + 0.6;
+      }
+
+      actualizar() {
+        this.pasoOscilacion += this.oscilacion;
+        // Movimiento en zigzag suave (efecto viento)
+        this.x += Math.sin(this.pasoOscilacion) * 1.2 + this.velocidadX;
+        this.y += this.velocidadY;
+        this.angulo += this.velocidadGiro;
+
+        // Si sale por abajo o por los lados, vuelve a empezar arriba
+        if (this.y > canvas.height + 20 || this.x > canvas.width + 20 || this.x < -20) {
+          this.reiniciar();
+        }
+      }
+
+      dibujar() {
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        ctx.rotate(this.angulo);
+        // Simula el giro 3D del pétalo al caer
+        ctx.scale(1, Math.cos(this.pasoOscilacion * 1.5)); 
+        ctx.globalAlpha = this.opacidad;
+
+        // Dibujo de la forma del pétalo usando curvas de Bézier
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.bezierCurveTo(
+          this.tamaño / 2, -this.tamaño / 2,
+          this.tamaño, this.tamaño / 3,
+          0, this.tamaño
+        );
+        ctx.bezierCurveTo(
+          -this.tamaño, this.tamaño / 3,
+          -this.tamaño / 2, -this.tamaño / 2,
+          0, 0
+        );
+        ctx.fillStyle = this.color;
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // Crear los pétalos
+    for (let i = 0; i < cantidadPetalos; i++) {
+      petalos.push(new Petalo());
+    }
+
+    // Bucle principal de animación
+    function animar() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      for (const petalo of petalos) {
+        petalo.actualizar();
+        petalo.dibujar();
+      }
+      requestAnimationFrame(animar);
+    }
+
+    animar();
+  </script>
+</body>
+</html>

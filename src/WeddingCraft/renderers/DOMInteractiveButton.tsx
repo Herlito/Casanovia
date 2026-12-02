@@ -1,6 +1,6 @@
 import React from 'react';
 import { CanvasElement } from '../types';
-import { ExternalLink, Check } from 'lucide-react';
+import { ExternalLink, Check, UserCheck } from 'lucide-react';
 
 interface DOMInteractiveButtonProps {
   element: CanvasElement;
@@ -16,21 +16,36 @@ export const DOMInteractiveButton: React.FC<DOMInteractiveButtonProps> = ({
   const style = element?.style || {};
   const content = element.content || {};
 
-  const bgColor = style.backgroundColor || '#D4AF37';
-  const textColor = style.color || '#FFFFFF';
-  const fontFamily = style.fontFamily || 'sans-serif';
+  const isOutline = style.variant === 'outline';
+  const defaultBg = '#2D3748';
+  const defaultTextCol = '#FFFFFF';
+
+  const bgColor = isOutline ? 'transparent' : (style.backgroundColor || defaultBg);
+  const textColor = isOutline ? (style.backgroundColor || defaultBg) : (style.color || defaultTextCol);
+  const fontFamily = style.fontFamily ? `'${style.fontFamily}', sans-serif` : 'Montserrat, sans-serif';
   const fontSize = style.fontSize || 14;
   const fontWeight = style.fontWeight || 'bold';
-  const cornerRadius = style.borderRadius || 8;
-  const paddingX = style.paddingX || 24;
-  const paddingY = style.paddingY || 12;
+  const fontStyle = style.fontStyle || 'normal';
+  const cornerRadius = style.borderRadius !== undefined ? style.borderRadius : 20;
+  const borderWidth = style.borderWidth !== undefined ? style.borderWidth : (isOutline ? 2 : 0);
+  const borderColor = style.borderColor || (isOutline ? (style.backgroundColor || defaultBg) : 'transparent');
+  const paddingX = style.paddingX || 20;
+  const paddingY = style.paddingY || 10;
+  const align = style.align || 'center';
+  const opacity = style.opacity !== undefined ? style.opacity : 1;
+  const isInteractive = content.interactive !== false;
 
-  const buttonText = content.text || 'Confirmar Asistencia';
+  const buttonText = content.text || 'CONFIRMAR ASISTENCIA';
   const actionType = content.actionType;
+  const isRsvp = actionType === 'rsvp' || content.linkUrl === '#rsvp-section' || buttonText.toLowerCase().includes('confirmar');
+
+  const justifyContent = align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center';
 
   return (
     <button
-      onClick={onClick}
+      type="button"
+      onClick={isInteractive ? onClick : undefined}
+      disabled={!isInteractive}
       style={{
         width: '100%',
         height: '100%',
@@ -39,13 +54,15 @@ export const DOMInteractiveButton: React.FC<DOMInteractiveButtonProps> = ({
         fontFamily,
         fontSize: `${fontSize}px`,
         fontWeight,
+        fontStyle,
         borderRadius: `${cornerRadius}px`,
         padding: `${paddingY}px ${paddingX}px`,
-        border: 'none',
-        cursor: 'pointer',
+        border: borderWidth > 0 ? `${borderWidth}px solid ${borderColor}` : 'none',
+        cursor: isInteractive ? 'pointer' : 'default',
+        opacity,
         display: 'flex',
         alignItems: 'center',
-        justifyContent: 'center',
+        justifyContent,
         gap: '8px',
         transition: 'all 0.2s ease',
         boxShadow: style.shadow?.enabled
@@ -53,10 +70,14 @@ export const DOMInteractiveButton: React.FC<DOMInteractiveButtonProps> = ({
           : undefined
       }}
       onMouseEnter={(e) => {
-        e.currentTarget.style.transform = 'scale(1.02)';
+        if (isInteractive) {
+          e.currentTarget.style.transform = 'scale(1.02)';
+        }
       }}
       onMouseLeave={(e) => {
-        e.currentTarget.style.transform = 'scale(1)';
+        if (isInteractive) {
+          e.currentTarget.style.transform = 'scale(1)';
+        }
       }}
     >
       {isCopied ? (
@@ -66,7 +87,8 @@ export const DOMInteractiveButton: React.FC<DOMInteractiveButtonProps> = ({
         </>
       ) : (
         <>
-          {actionType === 'link' && <ExternalLink size={16} />}
+          {actionType === 'open-url' && <ExternalLink size={16} />}
+          {isRsvp && <UserCheck size={16} />}
           <span>{buttonText}</span>
         </>
       )}

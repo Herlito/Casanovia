@@ -1,11 +1,22 @@
 import React, { useRef } from 'react';
 import { useEditorStore } from '../store/useEditorStore';
-import { Settings2, Link as LinkIcon, AlignLeft, AlignCenter, AlignRight, AlignJustify, Bold, Italic, Group as GroupIcon, Copy, Trash2, Image as ImageIcon, Layers, Upload, X, Ungroup, Sparkles, Square, Circle, Heart, Church, PartyPopper, Shirt, MessageSquare, Plus, Palette, Type, MapPin, Clock, Navigation, Globe, RotateCcw, Check, Quote, Sun, Sliders, Eye, EyeOff, Box } from 'lucide-react';
+import { Settings2, Link as LinkIcon, AlignLeft, AlignCenter, AlignRight, AlignJustify, Bold, Italic, Group as GroupIcon, Copy, Trash2, Image as ImageIcon, Layers, Upload, X, Ungroup, Sparkles, Square, Circle, Heart, Church, PartyPopper, Shirt, MessageSquare, Plus, Palette, Type, MapPin, Clock, Navigation, Globe, RotateCcw, Check, Quote, Sun, Sliders, Eye, EyeOff, Box, Music, Volume2, Play, Pause, Flower2, Wind } from 'lucide-react';
 import { FontPicker } from './FontPicker';
-import { processImageTransparency } from '../lib/imageTransparency';
 import { CANVAS_SHADOW_PRESETS } from '../lib/canvasShadowUtils';
 import { formatSpanishDateLong } from '../../lib/dateUtils';
-import { recolorSvg, extractSvgTextFromSrc } from '../lib/svgUtils';
+import { recolorSvg, recolorSvgAdvanced, extractSvgTextFromSrc } from '../lib/svgUtils';
+import { uploadAudioToHost } from '../../lib/selfHostedApi';
+import { normalizeToCanonicalSlug } from '../../lib/slugUtils';
+import { resolveReceptionMapsUrl } from '../lib/canvasElementUtils';
+import {
+  PETAL_PALETTES,
+  DEFAULT_FALLING_PETALS_CONFIG,
+  normalizeFallingPetalsConfig,
+  clampFallingPetalsTransform,
+  PetalPaletteType,
+  PetalShapeType,
+  PetalWindDirection
+} from '../lib/fallingPetalsEngine';
 
 
 
@@ -54,22 +65,22 @@ const GradientEditor = ({ style, onChange }: any) => {
 };
 
 export const PropertiesPanel: React.FC = () => {
-  const { 
-    document, 
-    selectedElementIds, 
-    updateElement, 
-    updateCanvas, 
-    eventData,
-    groupElements,
-    ungroupElements,
-    duplicateElements,
-    deleteElements
-  } = useEditorStore();
+  const selectedElementIds = useEditorStore((s) => s.selectedElementIds);
+  const currentElements = useEditorStore((s) => s.document?.pages?.[0]?.elements || []);
+  const canvasDocConfig = useEditorStore((s) => s.document?.canvas);
+  const themePalette = useEditorStore((s) => s.document?.theme?.palette);
+  const parentEventId = useEditorStore((s) => s.document?.parentEventId);
+  const eventData = useEditorStore((s) => s.eventData);
+  const updateElement = useEditorStore((s) => s.updateElement);
+  const updateCanvas = useEditorStore((s) => s.updateCanvas);
+  const groupElements = useEditorStore((s) => s.groupElements);
+  const ungroupElements = useEditorStore((s) => s.ungroupElements);
+  const duplicateElements = useEditorStore((s) => s.duplicateElements);
+  const deleteElements = useEditorStore((s) => s.deleteElements);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   
   if (selectedElementIds.length > 1) {
-    const currentElements = document?.pages?.[0]?.elements || [];
     const selectedList = currentElements.filter(e => selectedElementIds.includes(e.id));
     const hasAnyGrouped = selectedList.some(e => e.parentGroup);
 
@@ -131,13 +142,12 @@ export const PropertiesPanel: React.FC = () => {
     );
   }
 
-  const currentElements = document?.pages?.[0]?.elements || [];
   const selectedElement = selectedElementIds.length === 1 
     ? currentElements.find(e => e.id === selectedElementIds[0])
     : null;
 
   if (!selectedElement) {
-    const canvasConfig = document?.canvas || {
+    const canvasConfig = canvasDocConfig || {
       width: 720,
       height: 980,
       backgroundColor: '#EBEBEB',
@@ -274,7 +284,7 @@ export const PropertiesPanel: React.FC = () => {
                 type="color"
                 className="w-10 h-10 p-0.5 border-0 rounded-xl bg-transparent cursor-pointer shadow-[inset_2px_2px_4px_#d1d1d1,inset_-2px_-2px_4px_#ffffff]"
                 value={canvasConfig.backgroundColor?.startsWith('#') ? canvasConfig.backgroundColor : '#ffffff'}
-                onChange={(e) => updateCanvas({ backgroundColor: e.target.value })}
+                onChange={(e) => updateCanvas({ backgroundColor: e.target.value }, { coalesceKey: 'pp-canvas-bg' })}
               />
               <input
                 type="text"
@@ -361,7 +371,7 @@ export const PropertiesPanel: React.FC = () => {
                 type="color"
                 className="w-10 h-10 p-0.5 border-0 rounded-xl bg-transparent cursor-pointer shadow-[inset_2px_2px_4px_#d1d1d1,inset_-2px_-2px_4px_#ffffff]"
                 value={(canvasConfig.webBackgroundColor || '#EBEBEB').startsWith('#') ? (canvasConfig.webBackgroundColor || '#EBEBEB') : '#EBEBEB'}
-                onChange={(e) => updateCanvas({ webBackgroundColor: e.target.value })}
+                onChange={(e) => updateCanvas({ webBackgroundColor: e.target.value }, { coalesceKey: 'pp-canvas-webbg' })}
               />
               <input
                 type="text"
@@ -523,7 +533,7 @@ export const PropertiesPanel: React.FC = () => {
                       type="color"
                       className="w-8 h-8 p-0.5 border-0 rounded-xl bg-transparent cursor-pointer shadow-[inset_2px_2px_4px_#d1d1d1,inset_-2px_-2px_4px_#ffffff]"
                       value={(canvasConfig.glowColor || '#FFFFFF').startsWith('#') ? (canvasConfig.glowColor || '#FFFFFF') : '#FFFFFF'}
-                      onChange={(e) => updateCanvas({ glowColor: e.target.value, shadowPreset: 'custom' })}
+                      onChange={(e) => updateCanvas({ glowColor: e.target.value, shadowPreset: 'custom' }, { coalesceKey: 'pp-canvas-glow-color' })}
                     />
                     <input
                       type="text"
@@ -579,7 +589,7 @@ export const PropertiesPanel: React.FC = () => {
                     max="50"
                     step="2"
                     value={canvasConfig.glowIntensity ?? 16}
-                    onChange={(e) => updateCanvas({ glowIntensity: Number(e.target.value), shadowPreset: 'custom' })}
+                    onChange={(e) => updateCanvas({ glowIntensity: Number(e.target.value), shadowPreset: 'custom' }, { coalesceKey: 'pp-canvas-glow-intensity' })}
                     className="w-full accent-amber-500 cursor-pointer"
                   />
                   <div className="flex justify-between text-[9px] text-gray-400">
@@ -603,7 +613,7 @@ export const PropertiesPanel: React.FC = () => {
                     max="1"
                     step="0.05"
                     value={canvasConfig.glowOpacity ?? 0.7}
-                    onChange={(e) => updateCanvas({ glowOpacity: Number(e.target.value), shadowPreset: 'custom' })}
+                    onChange={(e) => updateCanvas({ glowOpacity: Number(e.target.value), shadowPreset: 'custom' }, { coalesceKey: 'pp-canvas-glow-opacity' })}
                     className="w-full accent-amber-500 cursor-pointer"
                   />
                 </div>
@@ -687,7 +697,7 @@ export const PropertiesPanel: React.FC = () => {
                     max="0.4"
                     step="0.02"
                     value={canvasConfig.shadowOpacity ?? 0.06}
-                    onChange={(e) => updateCanvas({ shadowOpacity: Number(e.target.value), shadowPreset: 'custom' })}
+                    onChange={(e) => updateCanvas({ shadowOpacity: Number(e.target.value), shadowPreset: 'custom' }, { coalesceKey: 'pp-canvas-shadow-opacity' })}
                     className="w-full accent-gray-700 cursor-pointer"
                   />
                 </div>
@@ -708,7 +718,7 @@ export const PropertiesPanel: React.FC = () => {
                 max="48"
                 step="2"
                 value={canvasConfig.borderRadius ?? 0}
-                onChange={(e) => updateCanvas({ borderRadius: Number(e.target.value) })}
+                onChange={(e) => updateCanvas({ borderRadius: Number(e.target.value) }, { coalesceKey: 'pp-canvas-radius' })}
                 className="w-full accent-gray-700 cursor-pointer"
               />
               <div className="flex justify-between text-[9px] text-gray-400">
@@ -741,14 +751,36 @@ export const PropertiesPanel: React.FC = () => {
   }
 
 
+  const COALESCE_STYLE_KEYS = new Set([
+    'color', 'fill', 'stroke', 'opacity', 'letterSpacing', 'lineHeight',
+    'borderRadius', 'strokeWidth', 'titleFontSize', 'numberSize', 'labelSize',
+    'titleGap', 'labelGap', 'gap', 'containerOpacity', 'backgroundColor',
+    'numberColor', 'labelColor', 'titleColor', 'containerBackgroundColor',
+    'accentColor', 'borderColor', 'filters', 'fontSize', 'shadow',
+    'cropX', 'cropY', 'cropScale', 'gradientColors'
+  ]);
+
   const handleUpdateStyle = (key: string, value: any) => {
     // Get latest state to avoid closure staleness on multiple sync calls
     const state = useEditorStore.getState();
     const el = state.document?.pages?.[0]?.elements?.find(e => e.id === selectedElement.id);
     if (!el) return;
-    updateElement(selectedElement.id, { 
-      style: { ...el.style, [key]: value } 
-    });
+    const opts = COALESCE_STYLE_KEYS.has(key)
+      ? { coalesceKey: `pp-${selectedElement.id}-${key}` }
+      : undefined;
+    if (key === 'fontSize' && el.type === 'text' && typeof value === 'number' && value > 0) {
+      const oldSize = el.style?.fontSize || 24;
+      const ratio = value / oldSize;
+      const newH = Math.max(20, Math.round((el.transform.height || 40) * ratio));
+      updateElement(selectedElement.id, { 
+        style: { ...el.style, [key]: value },
+        transform: { ...el.transform, height: newH }
+      }, opts);
+    } else {
+      updateElement(selectedElement.id, { 
+        style: { ...el.style, [key]: value } 
+      }, opts);
+    }
   };
 
   const handleUpdateContent = (textOrObj: string | any) => {
@@ -773,39 +805,96 @@ export const PropertiesPanel: React.FC = () => {
     });
   };
 
-  const handleSvgColorChange = (color: string) => {
+  const handleSvgAdvancedUpdate = (options: { fill?: string; stroke?: string; strokeWidth?: number; opacity?: number }) => {
     const state = useEditorStore.getState();
     const el = state.document?.pages?.[0]?.elements?.find(e => e.id === selectedElement.id);
     if (!el) return;
+
     const currentContent = el.content || {};
+    const currentStyle = el.style || {};
+
+    const newFill = options.fill !== undefined ? options.fill : (currentStyle.fill || '#2D3748');
+    const newStroke = options.stroke !== undefined ? options.stroke : (currentStyle.stroke || 'transparent');
+    const newStrokeWidth = options.strokeWidth !== undefined ? options.strokeWidth : (currentStyle.strokeWidth ?? 0);
+    const newOpacity = options.opacity !== undefined ? options.opacity : (currentStyle.opacity ?? 1);
+
     const rawSvg = currentContent.rawSvgText || currentContent.svgText || extractSvgTextFromSrc(currentContent.src) || '';
-    if (!rawSvg) {
-      handleUpdateStyle('fill', color);
-      return;
+
+    if (rawSvg) {
+      const { svgText: newSvg, dataUrl: newSrc } = recolorSvgAdvanced(rawSvg, {
+        fill: newFill,
+        stroke: newStroke,
+        strokeWidth: newStrokeWidth
+      });
+
+      updateElement(selectedElement.id, {
+        style: {
+          ...currentStyle,
+          fill: newFill,
+          stroke: newStroke,
+          strokeWidth: newStrokeWidth,
+          opacity: newOpacity
+        },
+        content: {
+          ...currentContent,
+          isSvg: true,
+          rawSvgText: currentContent.rawSvgText || rawSvg,
+          svgText: newSvg,
+          src: newSrc,
+          originalSrc: currentContent.originalSrc || newSrc
+        }
+      }, { coalesceKey: `pp-svg-${selectedElement.id}` });
+    } else {
+      updateElement(selectedElement.id, {
+        style: {
+          ...currentStyle,
+          fill: newFill,
+          stroke: newStroke,
+          strokeWidth: newStrokeWidth,
+          opacity: newOpacity
+        }
+      }, { coalesceKey: `pp-svg-${selectedElement.id}` });
     }
-
-    const { svgText: newSvg, dataUrl: newSrc } = recolorSvg(rawSvg, color);
-
-    updateElement(selectedElement.id, {
-      style: { ...el.style, fill: color },
-      content: {
-        ...currentContent,
-        isSvg: true,
-        rawSvgText: currentContent.rawSvgText || rawSvg,
-        svgText: newSvg,
-        src: newSrc,
-        originalSrc: currentContent.originalSrc || newSrc
-      }
-    });
   };
+
+  const handleSvgColorChange = (color: string) => handleSvgAdvancedUpdate({ fill: color });
+
 
   const handleUpdateTransform = (key: keyof import('../types').CanvasElement['transform'], value: number) => {
     const state = useEditorStore.getState();
     const el = state.document?.pages?.[0]?.elements?.find(e => e.id === selectedElement.id);
     if (!el) return;
-    updateElement(selectedElement.id, { 
-      transform: { ...el.transform, [key]: value } 
-    });
+    
+    // For images, maintain aspect ratio when changing width or height
+    if (el.type === 'image' && el.content?.naturalWidth && el.content?.naturalHeight) {
+      const aspectRatio = el.content.naturalWidth / el.content.naturalHeight;
+      const newTransform = { ...el.transform };
+      
+      if (key === 'width') {
+        newTransform.width = value;
+        newTransform.height = Math.round(value / aspectRatio);
+      } else if (key === 'height') {
+        newTransform.height = value;
+        newTransform.width = Math.round(value * aspectRatio);
+      } else {
+        newTransform[key] = value;
+      }
+      
+      updateElement(selectedElement.id, {
+        transform: newTransform
+      });
+    } else if (el.type === 'falling-petals') {
+      const cw = state.document?.canvas?.width || 720;
+      const ch = state.document?.canvas?.height || 980;
+      const rawNext = { ...el.transform, [key]: value, rotation: 0 };
+      updateElement(selectedElement.id, {
+        transform: clampFallingPetalsTransform(rawNext, cw, ch)
+      });
+    } else {
+      updateElement(selectedElement.id, { 
+        transform: { ...el.transform, [key]: value } 
+      });
+    }
   };
 
   return (
@@ -879,6 +968,118 @@ export const PropertiesPanel: React.FC = () => {
                   onChange={(e) => handleUpdateTransform('rotation', parseFloat(e.target.value) || 0)}
                   className="w-full text-xs p-1.5 text-gray-800 bg-[#EBEBEB] shadow-[inset_2px_2px_4px_#d1d1d1,inset_-2px_-2px_4px_#ffffff] rounded-lg outline-none font-mono"
                 />
+              </div>
+            </div>
+          ) : selectedElement.type === 'falling-petals' ? (
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[9px] font-bold text-gray-500 uppercase tracking-wider mb-0.5">Ancho Área (px)</label>
+                  <input
+                    type="number"
+                    min="40"
+                    max={canvasDocConfig?.width || 720}
+                    value={Math.round(selectedElement.transform.width)}
+                    onChange={(e) => handleUpdateTransform('width', Math.max(40, parseFloat(e.target.value) || 40))}
+                    className="w-full text-xs p-1.5 text-gray-800 bg-[#EBEBEB] shadow-[inset_2px_2px_4px_#d1d1d1,inset_-2px_-2px_4px_#ffffff] rounded-lg outline-none font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[9px] font-bold text-gray-500 uppercase tracking-wider mb-0.5">Alto Área (px)</label>
+                  <input
+                    type="number"
+                    min="40"
+                    max={canvasDocConfig?.height || 980}
+                    value={Math.round(selectedElement.transform.height)}
+                    onChange={(e) => handleUpdateTransform('height', Math.max(40, parseFloat(e.target.value) || 40))}
+                    className="w-full text-xs p-1.5 text-gray-800 bg-[#EBEBEB] shadow-[inset_2px_2px_4px_#d1d1d1,inset_-2px_-2px_4px_#ffffff] rounded-lg outline-none font-mono"
+                  />
+                </div>
+              </div>
+              <div className="pt-1 border-t border-gray-200/60">
+                <span className="block text-[9px] font-bold text-gray-500 uppercase tracking-wider mb-1">
+                  Ajustes Rápidos del Área Rectangular (Límite: {canvasDocConfig?.width || 720}×{canvasDocConfig?.height || 980}px)
+                </span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const cw = canvasDocConfig?.width || 720;
+                      const ch = canvasDocConfig?.height || 980;
+                      updateElement(selectedElement.id, {
+                        transform: clampFallingPetalsTransform(
+                          { ...selectedElement.transform, x: 0, y: 0, width: cw, height: ch, rotation: 0 },
+                          cw,
+                          ch
+                        )
+                      });
+                    }}
+                    className="py-1.5 px-2 text-[10px] font-semibold rounded-lg bg-[#EBEBEB] shadow-[3px_3px_6px_#d1d1d1,-3px_-3px_6px_#ffffff] hover:bg-white text-gray-800 transition-all cursor-pointer"
+                  >
+                    Todo el Lienzo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const cw = canvasDocConfig?.width || 720;
+                      const ch = canvasDocConfig?.height || 980;
+                      updateElement(selectedElement.id, {
+                        transform: clampFallingPetalsTransform(
+                          { ...selectedElement.transform, x: 0, y: 0, width: cw, height: Math.round(ch / 2), rotation: 0 },
+                          cw,
+                          ch
+                        )
+                      });
+                    }}
+                    className="py-1.5 px-2 text-[10px] font-semibold rounded-lg bg-[#EBEBEB] shadow-[3px_3px_6px_#d1d1d1,-3px_-3px_6px_#ffffff] hover:bg-white text-gray-800 transition-all cursor-pointer"
+                  >
+                    Mitad Superior
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const cw = canvasDocConfig?.width || 720;
+                      const ch = canvasDocConfig?.height || 980;
+                      const h = Math.min(450, ch);
+                      updateElement(selectedElement.id, {
+                        transform: clampFallingPetalsTransform(
+                          { ...selectedElement.transform, x: 0, y: 0, width: cw, height: h, rotation: 0 },
+                          cw,
+                          ch
+                        )
+                      });
+                    }}
+                    className="py-1.5 px-2 text-[10px] font-semibold rounded-lg bg-[#EBEBEB] shadow-[3px_3px_6px_#d1d1d1,-3px_-3px_6px_#ffffff] hover:bg-white text-gray-800 transition-all cursor-pointer"
+                  >
+                    Portada (450px)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const cw = canvasDocConfig?.width || 720;
+                      const ch = canvasDocConfig?.height || 980;
+                      const w = Math.round(cw * 0.8);
+                      const h = Math.round(ch * 0.5);
+                      updateElement(selectedElement.id, {
+                        transform: clampFallingPetalsTransform(
+                          {
+                            ...selectedElement.transform,
+                            x: Math.round((cw - w) / 2),
+                            y: Math.round((ch - h) / 2),
+                            width: w,
+                            height: h,
+                            rotation: 0
+                          },
+                          cw,
+                          ch
+                        )
+                      });
+                    }}
+                    className="py-1.5 px-2 text-[10px] font-semibold rounded-lg bg-[#EBEBEB] shadow-[3px_3px_6px_#d1d1d1,-3px_-3px_6px_#ffffff] hover:bg-white text-gray-800 transition-all cursor-pointer"
+                  >
+                    Recuadro Central
+                  </button>
+                </div>
               </div>
             </div>
           ) : (
@@ -1017,11 +1218,11 @@ export const PropertiesPanel: React.FC = () => {
             </div>
             <div className="flex space-x-1">
                {[
-                 { id: 'primary', color: document.theme.palette.primary },
-                 { id: 'secondary', color: document.theme.palette.secondary },
-                 { id: 'text', color: document.theme.palette.text },
-                 { id: 'muted', color: document.theme.palette.muted },
-                 { id: 'accent', color: document.theme.palette.accent }
+                 { id: 'primary', color: themePalette?.primary || '#6A2534' },
+                 { id: 'secondary', color: themePalette?.secondary || '#D4AF37' },
+                 { id: 'text', color: themePalette?.text || '#2D3748' },
+                 { id: 'muted', color: themePalette?.muted || '#718096' },
+                 { id: 'accent', color: themePalette?.accent || '#C5A880' }
                ].map(swatch => (
                  <button 
                    key={swatch.id}
@@ -1791,84 +1992,151 @@ export const PropertiesPanel: React.FC = () => {
 
         {selectedElement.type === 'image' && (
           <div className="space-y-4">
-            {selectedElement.content.isSvg && (
+            {(selectedElement.content?.isSvg || Boolean(selectedElement.content?.rawSvgText) || Boolean(selectedElement.content?.svgText)) && (
               <div className="p-3 bg-[#EBEBEB] rounded-2xl shadow-[inset_3px_3px_6px_#d1d1d1,inset_-3px_-3px_6px_#ffffff] border border-white/60 space-y-3">
                 <div className="flex items-center justify-between">
                   <label className="text-[11px] font-bold text-gray-700 uppercase tracking-wider flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-                    <span>Color de Relleno (SVG)</span>
+                    <Sparkles className="w-3.5 h-3.5 text-purple-600" />
+                    <span>Estilo de Objeto SVG / Vector</span>
                   </label>
-                  <span className="text-[10px] font-mono text-gray-600 uppercase font-bold">
-                    {selectedElement.style.fill || '#2D3748'}
-                  </span>
                 </div>
 
-                <div className="flex items-center space-x-2">
-                  <div className="relative w-9 h-9 rounded-xl bg-[#EBEBEB] shadow-[3px_3px_6px_#d1d1d1,-3px_-3px_6px_#ffffff] p-1 flex items-center justify-center shrink-0">
+                {/* Color de Relleno */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold text-gray-600 uppercase tracking-wider">Color de Relleno</span>
+                    <label className="flex items-center space-x-1 cursor-pointer text-[10px] text-gray-500">
+                      <input
+                        type="checkbox"
+                        checked={selectedElement.style.fill === 'transparent'}
+                        onChange={(e) => handleSvgAdvancedUpdate({ fill: e.target.checked ? 'transparent' : '#2D3748' })}
+                        className="rounded border-gray-300 text-purple-600 focus:ring-purple-400"
+                      />
+                      <span>Sin Relleno</span>
+                    </label>
+                  </div>
+
+                  <div className="flex items-center space-x-2">
+                    <div className="relative w-8 h-8 rounded-xl bg-[#EBEBEB] shadow-[3px_3px_6px_#d1d1d1,-3px_-3px_6px_#ffffff] p-1 flex items-center justify-center shrink-0">
+                      <input 
+                        type="color" 
+                        disabled={selectedElement.style.fill === 'transparent'}
+                        className="w-full h-full rounded-lg cursor-pointer border-0 bg-transparent p-0 disabled:opacity-30"
+                        value={selectedElement.style.fill && selectedElement.style.fill !== 'transparent' ? selectedElement.style.fill : '#2D3748'}
+                        onChange={(e) => handleSvgAdvancedUpdate({ fill: e.target.value })}
+                        title="Seleccionar color de relleno"
+                      />
+                    </div>
                     <input 
-                      type="color" 
-                      className="w-full h-full rounded-lg cursor-pointer border-0 bg-transparent p-0"
+                      type="text" 
+                      disabled={selectedElement.style.fill === 'transparent'}
+                      className="flex-1 text-xs py-1.5 px-2 bg-[#EBEBEB] shadow-[inset_2px_2px_4px_#d1d1d1,inset_-2px_-2px_4px_#ffffff] rounded-xl uppercase font-mono font-bold text-gray-800 outline-none disabled:opacity-30"
                       value={selectedElement.style.fill || '#2D3748'}
-                      onChange={(e) => handleSvgColorChange(e.target.value)}
-                      title="Seleccionar color de relleno"
+                      onChange={(e) => handleSvgAdvancedUpdate({ fill: e.target.value })}
+                      placeholder="#2D3748"
                     />
                   </div>
-                  <input 
-                    type="text" 
-                    className="flex-1 text-xs py-2 px-2.5 bg-[#EBEBEB] shadow-[inset_2px_2px_4px_#d1d1d1,inset_-2px_-2px_4px_#ffffff] rounded-xl uppercase font-mono font-bold text-gray-800 outline-none"
-                    value={selectedElement.style.fill || '#2D3748'}
-                    onChange={(e) => handleSvgColorChange(e.target.value)}
-                    placeholder="#2D3748"
-                  />
-                </div>
 
-                {/* Theme Palette Swatches */}
-                <div className="space-y-1">
-                  <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Paleta del Evento</span>
-                  <div className="flex items-center gap-1.5 flex-wrap">
+                  {/* Theme Palette Swatches for Fill */}
+                  <div className="flex items-center gap-1.5 flex-wrap pt-1">
                     {[
-                      { id: 'primary', color: document.theme.palette.primary, label: 'Principal' },
-                      { id: 'secondary', color: document.theme.palette.secondary, label: 'Secundario' },
-                      { id: 'text', color: document.theme.palette.text, label: 'Texto' },
-                      { id: 'muted', color: document.theme.palette.muted, label: 'Neutro' },
-                      { id: 'accent', color: document.theme.palette.accent, label: 'Acento' },
-                    ].filter(s => !!s.color).map(swatch => (
-                      <button 
-                        key={swatch.id}
-                        type="button"
-                        className={`w-6 h-6 rounded-lg transition-transform hover:scale-110 active:scale-95 shadow-[2px_2px_4px_#d1d1d1,-2px_-2px_4px_#ffffff] border ${selectedElement.style.fill?.toLowerCase() === swatch.color?.toLowerCase() ? 'ring-2 ring-blue-500 border-white' : 'border-white/50'}`}
-                        style={{ backgroundColor: swatch.color }}
-                        title={`${swatch.label}: ${swatch.color}`}
-                        onClick={() => handleSvgColorChange(swatch.color)}
-                      />
-                    ))}
-                  </div>
-                </div>
-
-                {/* Preset Classic Wedding Colors */}
-                <div className="space-y-1 pt-1 border-t border-gray-300/40">
-                  <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Colores Populares</span>
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {[
+                      { id: 'primary', color: themePalette?.primary, label: 'Principal' },
+                      { id: 'secondary', color: themePalette?.secondary, label: 'Secundario' },
+                      { id: 'text', color: themePalette?.text, label: 'Texto' },
+                      { id: 'accent', color: themePalette?.accent, label: 'Acento' },
                       { color: '#2D3748', label: 'Grafito' },
                       { color: '#000000', label: 'Negro' },
                       { color: '#B08D57', label: 'Dorado' },
-                      { color: '#C5A880', label: 'Oro Rosa' },
-                      { color: '#8A9A86', label: 'Olivo' },
-                      { color: '#7E6B8F', label: 'Lavanda' },
-                      { color: '#A36868', label: 'Vino' },
                       { color: '#FFFFFF', label: 'Blanco' },
-                    ].map(preset => (
+                    ].filter(s => !!s.color).map(swatch => (
                       <button 
-                        key={preset.color}
+                        key={swatch.color + swatch.label}
                         type="button"
-                        className={`w-6 h-6 rounded-lg transition-transform hover:scale-110 active:scale-95 shadow-[2px_2px_4px_#d1d1d1,-2px_-2px_4px_#ffffff] border ${selectedElement.style.fill?.toLowerCase() === preset.color.toLowerCase() ? 'ring-2 ring-blue-500 border-white' : 'border-gray-200'}`}
-                        style={{ backgroundColor: preset.color }}
-                        title={`${preset.label}: ${preset.color}`}
-                        onClick={() => handleSvgColorChange(preset.color)}
+                        className={`w-5 h-5 rounded-md transition-transform hover:scale-110 active:scale-95 shadow-xs border ${selectedElement.style.fill?.toLowerCase() === swatch.color?.toLowerCase() ? 'ring-2 ring-purple-500 border-white' : 'border-gray-300'}`}
+                        style={{ backgroundColor: swatch.color }}
+                        title={`${swatch.label}: ${swatch.color}`}
+                        onClick={() => handleSvgAdvancedUpdate({ fill: swatch.color })}
                       />
                     ))}
                   </div>
+                </div>
+
+                {/* Color de Borde */}
+                <div className="space-y-1.5 pt-2 border-t border-gray-300/50">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold text-gray-600 uppercase tracking-wider">Color de Borde</span>
+                    <label className="flex items-center space-x-1 cursor-pointer text-[10px] text-gray-500">
+                      <input
+                        type="checkbox"
+                        checked={!selectedElement.style.stroke || selectedElement.style.stroke === 'transparent'}
+                        onChange={(e) => handleSvgAdvancedUpdate({ 
+                          stroke: e.target.checked ? 'transparent' : '#2D3748', 
+                          strokeWidth: e.target.checked ? 0 : Math.max(1, selectedElement.style.strokeWidth || 2) 
+                        })}
+                        className="rounded border-gray-300 text-purple-600 focus:ring-purple-400"
+                      />
+                      <span>Sin Borde</span>
+                    </label>
+                  </div>
+
+                  <div className="flex items-center space-x-2">
+                    <div className="relative w-8 h-8 rounded-xl bg-[#EBEBEB] shadow-[3px_3px_6px_#d1d1d1,-3px_-3px_6px_#ffffff] p-1 flex items-center justify-center shrink-0">
+                      <input 
+                        type="color" 
+                        disabled={!selectedElement.style.stroke || selectedElement.style.stroke === 'transparent'}
+                        className="w-full h-full rounded-lg cursor-pointer border-0 bg-transparent p-0 disabled:opacity-30"
+                        value={selectedElement.style.stroke && selectedElement.style.stroke !== 'transparent' ? selectedElement.style.stroke : '#2D3748'}
+                        onChange={(e) => handleSvgAdvancedUpdate({ stroke: e.target.value })}
+                        title="Seleccionar color de borde"
+                      />
+                    </div>
+                    <input 
+                      type="text" 
+                      disabled={!selectedElement.style.stroke || selectedElement.style.stroke === 'transparent'}
+                      className="flex-1 text-xs py-1.5 px-2 bg-[#EBEBEB] shadow-[inset_2px_2px_4px_#d1d1d1,inset_-2px_-2px_4px_#ffffff] rounded-xl uppercase font-mono font-bold text-gray-800 outline-none disabled:opacity-30"
+                      value={selectedElement.style.stroke || 'transparent'}
+                      onChange={(e) => handleSvgAdvancedUpdate({ stroke: e.target.value })}
+                      placeholder="transparent"
+                    />
+                  </div>
+
+                  {/* Grosor de Borde */}
+                  <div className="pt-1">
+                    <div className="flex items-center justify-between text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">
+                      <span>Grosor de Borde</span>
+                      <span className="font-mono text-gray-700">{selectedElement.style.strokeWidth ?? 0} px</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="30"
+                      step="1"
+                      className="w-full accent-[#2D3748] cursor-pointer"
+                      value={selectedElement.style.strokeWidth ?? 0}
+                      onChange={(e) => {
+                        const w = parseInt(e.target.value) || 0;
+                        const strokeColor = w > 0 && (!selectedElement.style.stroke || selectedElement.style.stroke === 'transparent') ? '#2D3748' : selectedElement.style.stroke;
+                        handleSvgAdvancedUpdate({ strokeWidth: w, stroke: strokeColor });
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {/* Transparencia (Opacidad) */}
+                <div className="pt-2 border-t border-gray-300/50">
+                  <div className="flex items-center justify-between text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">
+                    <span>Transparencia</span>
+                    <span className="font-mono text-gray-700">{Math.round((selectedElement.style.opacity ?? 1) * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.05"
+                    max="1"
+                    step="0.05"
+                    className="w-full accent-[#2D3748] cursor-pointer"
+                    value={selectedElement.style.opacity ?? 1}
+                    onChange={(e) => handleSvgAdvancedUpdate({ opacity: parseFloat(e.target.value) || 1 })}
+                  />
                 </div>
               </div>
             )}
@@ -1908,161 +2176,6 @@ export const PropertiesPanel: React.FC = () => {
                   </button>
               </div>
             </div>
-
-            {/* Smart Background Removal with White Halo Reduction */}
-            <div className="pt-3 border-t border-gray-200/80 space-y-3">
-              <div className="flex items-center justify-between">
-                <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider flex items-center space-x-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                  <span>Fondo Transparente y Halo</span>
-                </label>
-                {selectedElement.content?.isTransparent && (
-                  <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
-                    Transparencia Activa
-                  </span>
-                )}
-              </div>
-
-              {!selectedElement.content?.isTransparent ? (
-                <button
-                  onClick={async () => {
-                    const rawSrc = selectedElement.content?.unprocessedSrc || selectedElement.content?.originalSrc || selectedElement.content?.src;
-                    if (!rawSrc) return;
-                    const tol = selectedElement.content?.bgRemovalTolerance ?? 35;
-                    const halo = selectedElement.content?.bgRemovalHalo ?? 2;
-                    const transparentPng = await processImageTransparency(rawSrc, {
-                      tolerance: tol,
-                      haloReduction: halo,
-                      smoothEdges: true,
-                      edgeDefringe: true
-                    });
-                    handleUpdateContent({
-                      ...selectedElement.content,
-                      src: transparentPng,
-                      unprocessedSrc: rawSrc,
-                      originalSrc: rawSrc,
-                      isTransparent: true,
-                      bgRemovalTolerance: tol,
-                      bgRemovalHalo: halo,
-                      bgRemovalSmooth: true
-                    });
-                  }}
-                  className="w-full flex items-center justify-center space-x-2 py-2.5 px-3 rounded-2xl bg-[#EBEBEB] hover:bg-white text-gray-800 text-xs font-semibold shadow-[6px_6px_12px_#d1d1d1,-6px_-6px_12px_#ffffff] hover:shadow-[8px_8px_16px_#c8c8c8,-8px_-8px_16px_#ffffff] active:shadow-[inset_3px_3px_6px_#d1d1d1,inset_-3px_-3px_6px_#ffffff] transition-all cursor-pointer"
-                  title="Elimina el fondo blanco u opaco de la imagen eliminando halos"
-                >
-                  <Sparkles className="w-4 h-4 text-amber-500" />
-                  <span>Hacer Fondo Transparente</span>
-                </button>
-              ) : (
-                <div className="space-y-3 p-3 rounded-2xl bg-[#EBEBEB] shadow-[inset_3px_3px_6px_#d1d1d1,inset_-3px_-3px_6px_#ffffff]">
-                  {/* Halo Reduction Slider */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold text-gray-700">Disminución de Halo Blanco</span>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-white/80 text-gray-800 shadow-2xs font-mono">
-                        {selectedElement.content?.bgRemovalHalo ?? 2} px
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min="0"
-                      max="6"
-                      step="1"
-                      value={selectedElement.content?.bgRemovalHalo ?? 2}
-                      onChange={async (e) => {
-                        const newHalo = Number(e.target.value);
-                        const rawSrc = selectedElement.content?.unprocessedSrc || selectedElement.content?.originalSrc || selectedElement.content?.src;
-                        const tol = selectedElement.content?.bgRemovalTolerance ?? 35;
-                        const transparentPng = await processImageTransparency(rawSrc, {
-                          tolerance: tol,
-                          haloReduction: newHalo,
-                          smoothEdges: true,
-                          edgeDefringe: true
-                        });
-                        handleUpdateContent({
-                          ...selectedElement.content,
-                          src: transparentPng,
-                          unprocessedSrc: rawSrc,
-                          originalSrc: rawSrc,
-                          isTransparent: true,
-                          bgRemovalHalo: newHalo
-                        });
-                      }}
-                      className="w-full accent-amber-600 cursor-pointer h-1.5 bg-gray-300 rounded-lg"
-                    />
-                    <div className="flex justify-between text-[9px] text-gray-400 font-medium">
-                      <span>0px (Suave)</span>
-                      <span>2px (Recomendado)</span>
-                      <span>6px (Máximo)</span>
-                    </div>
-                    <p className="text-[10px] text-gray-500 leading-tight">
-                      Reduce y desvanece el contorno o halo blanco remanente alrededor de la figura.
-                    </p>
-                  </div>
-
-                  {/* Tolerance Slider */}
-                  <div className="space-y-1.5 pt-2 border-t border-gray-300/40">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold text-gray-700">Tolerancia de Fondo</span>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-white/80 text-gray-800 shadow-2xs font-mono">
-                        {selectedElement.content?.bgRemovalTolerance ?? 35}%
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min="10"
-                      max="80"
-                      step="5"
-                      value={selectedElement.content?.bgRemovalTolerance ?? 35}
-                      onChange={async (e) => {
-                        const newTol = Number(e.target.value);
-                        const rawSrc = selectedElement.content?.unprocessedSrc || selectedElement.content?.originalSrc || selectedElement.content?.src;
-                        const halo = selectedElement.content?.bgRemovalHalo ?? 2;
-                        const transparentPng = await processImageTransparency(rawSrc, {
-                          tolerance: newTol,
-                          haloReduction: halo,
-                          smoothEdges: true,
-                          edgeDefringe: true
-                        });
-                        handleUpdateContent({
-                          ...selectedElement.content,
-                          src: transparentPng,
-                          unprocessedSrc: rawSrc,
-                          originalSrc: rawSrc,
-                          isTransparent: true,
-                          bgRemovalTolerance: newTol
-                        });
-                      }}
-                      className="w-full accent-amber-600 cursor-pointer h-1.5 bg-gray-300 rounded-lg"
-                    />
-                    <div className="flex justify-between text-[9px] text-gray-400 font-medium">
-                      <span>10% (Estricto)</span>
-                      <span>35% (Normal)</span>
-                      <span>80% (Amplio)</span>
-                    </div>
-                  </div>
-
-                  {/* Restore Original Button */}
-                  <div className="pt-2 flex items-center space-x-2">
-                    <button
-                      onClick={() => {
-                        const rawSrc = selectedElement.content?.unprocessedSrc || selectedElement.content?.originalSrc;
-                        if (!rawSrc) return;
-                        handleUpdateContent({
-                          ...selectedElement.content,
-                          src: rawSrc,
-                          isTransparent: false
-                        });
-                      }}
-                      className="flex-1 flex items-center justify-center space-x-1.5 py-1.5 px-2 rounded-xl bg-white hover:bg-gray-100 text-gray-700 text-[11px] font-semibold shadow-xs transition-colors cursor-pointer"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5 text-gray-500" />
-                      <span>Restaurar Fondo Original</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
           </div>
         )}
 
@@ -2076,7 +2189,44 @@ export const PropertiesPanel: React.FC = () => {
                   handleUpdateStyle('fontFamily', font);
                   handleUpdateStyle('isDefaultStyle', false);
                 }}
+                onCaseChange={(c) => handleUpdateStyle('textTransform', c)}
+                currentCase={selectedElement.style?.textTransform || 'none'}
               />
+
+              {/* Quick preview chips for fonts already used in this design */}
+              {(() => {
+                const used = Array.from(new Set(
+                  currentElements.map((el: any) => el.style?.fontFamily || el.style?.titleFontFamily).filter(Boolean)
+                )) as string[];
+
+                if (used.length <= 1) return null;
+
+                return (
+                  <div className="mt-2 space-y-1">
+                    <span className="text-[9px] font-bold text-gray-500 uppercase tracking-wider">Fuentes en este diseño:</span>
+                    <div className="flex flex-wrap gap-1">
+                      {used.map((fontName) => (
+                        <button
+                          key={fontName}
+                          type="button"
+                          onClick={() => {
+                            handleUpdateStyle('fontFamily', fontName);
+                            handleUpdateStyle('isDefaultStyle', false);
+                          }}
+                          className={`px-2 py-0.5 rounded-lg text-xs transition-all ${
+                            selectedElement.style.fontFamily === fontName
+                              ? 'bg-amber-600 text-white shadow-xs font-bold'
+                              : 'bg-[#EBEBEB] text-gray-700 shadow-[2px_2px_4px_#d1d1d1,-2px_-2px_4px_#ffffff] hover:text-gray-900'
+                          }`}
+                          style={{ fontFamily: fontName }}
+                        >
+                          {fontName}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             <div className="grid grid-cols-2 gap-1.5">
@@ -2208,49 +2358,573 @@ export const PropertiesPanel: React.FC = () => {
         )}
 
 
-        {selectedElement.type === 'audio-player' && (
-          <div className="space-y-4">
-            <div>
-              <label className="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Título de la Canción</label>
-              <input 
-                type="text" 
-                className="w-full text-xs p-1.5 text-gray-900 border border-gray-200 rounded-lg bg-gray-50/50 focus:bg-[#EBEBEB] focus:border-blue-400 focus:ring-1 focus:ring-blue-400 outline-none transition-all"
-                value={selectedElement.content.title || ''}
-                onChange={(e) => handleUpdateContent({ ...selectedElement.content, title: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1">URL del Audio (mp3, etc)</label>
-              <input 
-                type="text" 
-                className="w-full text-xs p-1.5 text-gray-900 border border-gray-200 rounded-lg bg-gray-50/50 focus:bg-[#EBEBEB] focus:border-blue-400 focus:ring-1 focus:ring-blue-400 outline-none transition-all"
-                value={selectedElement.content.src || ''}
-                onChange={(e) => handleUpdateContent({ ...selectedElement.content, src: e.target.value })}
-                placeholder="https://..."
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              <div>
-                <label className="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Fondo Contenedor</label>
-                <input 
-                  type="color" 
-                  className="w-full h-7 p-0.5 border border-gray-200 rounded bg-gray-50/50 cursor-pointer"
-                  value={selectedElement.style.backgroundColor || '#EBEBEB'}
-                  onChange={(e) => handleUpdateStyle('backgroundColor', e.target.value)}
-                />
+        {selectedElement.type === 'audio-player' && (() => {
+          const content = selectedElement.content || {};
+          const style = selectedElement.style || {};
+          const canonicalSlug = normalizeToCanonicalSlug(eventData?.eventId || parentEventId || '', eventData);
+
+          const handleAudioFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+
+            const ext = (file.name.split('.').pop() || '').toLowerCase();
+            const allowed = ['mp3', 'wav', 'ogg', 'm4a', 'mp4', 'aac'];
+            if (!allowed.includes(ext)) {
+              alert(`Formato .${ext} no soportado. Usa MP3, WAV, OGG o M4A.`);
+              return;
+            }
+
+            try {
+              const res = await uploadAudioToHost(file, canonicalSlug);
+              if (res.success && res.url) {
+                updateElement(selectedElement.id, {
+                  content: {
+                    ...content,
+                    src: res.url,
+                    audioUrl: res.url,
+                    fileName: `${canonicalSlug}.${ext}`,
+                    originalFileName: file.name
+                  }
+                });
+              }
+            } catch (err) {
+              console.error('Error al subir audio:', err);
+              alert('Error al subir el archivo de audio.');
+            }
+            e.target.value = '';
+          };
+
+          return (
+            <div className="space-y-4">
+              {/* SECCIÓN 1: ARCHIVO DE AUDIO Y SERVIDOR */}
+              <div className="p-3 bg-white/70 rounded-2xl border border-gray-200/80 shadow-xs space-y-3">
+                <div className="flex items-center space-x-1.5 border-b border-gray-200/60 pb-2">
+                  <Music className="w-4 h-4 text-blue-600" />
+                  <span className="text-[11px] font-bold text-gray-800 uppercase tracking-wider">
+                    Archivo de Audio del Evento
+                  </span>
+                </div>
+
+                {/* Info Slug Canónico */}
+                <div className="p-2 bg-blue-50/80 rounded-xl border border-blue-200/60 text-[10px] text-blue-900 leading-tight">
+                  <span className="font-bold">Slug Canónico del Evento: </span>
+                  <code className="bg-blue-100/80 px-1 py-0.5 rounded font-mono text-blue-950 font-semibold">{canonicalSlug}</code>
+                  <p className="mt-1 text-[9.5px] text-blue-800/90">
+                    El archivo se almacena en el servidor como <span className="font-semibold font-mono">{canonicalSlug}.[ext]</span> sin compresión.
+                  </p>
+                </div>
+
+                {/* Subir Archivo de Audio */}
+                <div>
+                  <label className="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1.5">
+                    Cargar Música de Fondo (MP3, WAV, OGG, M4A)
+                  </label>
+                  
+                  <div className="relative">
+                    <input
+                      type="file"
+                      accept="audio/*,.mp3,.wav,.ogg,.m4a,.mp4"
+                      className="absolute inset-0 opacity-0 cursor-pointer w-full h-full z-10"
+                      onChange={handleAudioFileUpload}
+                    />
+                    <button
+                      type="button"
+                      className="w-full flex items-center justify-center space-x-2 py-2.5 px-3 rounded-xl bg-[#2D3748] text-white hover:bg-black font-semibold text-xs shadow-sm transition-all cursor-pointer"
+                    >
+                      <Upload className="w-4 h-4 text-blue-300" />
+                      <span>{content.src ? 'Cambiar Archivo de Audio' : 'Seleccionar Archivo de Audio'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Indicador de Archivo / URL Directa */}
+                <div>
+                  <label className="block text-[9.5px] font-semibold text-gray-500 uppercase tracking-wider mb-1">
+                    URL o Ruta del Archivo
+                  </label>
+                  <input 
+                    type="text" 
+                    className="w-full text-xs p-2 text-gray-900 border border-gray-200 rounded-lg bg-gray-50/80 font-mono focus:bg-white focus:border-blue-400 outline-none transition-all"
+                    value={content.src || content.audioUrl || ''}
+                    onChange={(e) => {
+                      updateElement(selectedElement.id, {
+                        content: { ...content, src: e.target.value, audioUrl: e.target.value }
+                      });
+                    }}
+                    placeholder={`https://casanovia.pe/uploads/${canonicalSlug}.mp3`}
+                  />
+                  {content.src && (
+                    <div className="mt-1 flex items-center space-x-1 text-[10px] text-emerald-700 font-semibold">
+                      <Check className="w-3 h-3 text-emerald-600" />
+                      <span className="truncate">Audio configurado correctamente</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Título de la Canción */}
+                <div>
+                  <label className="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1">
+                    Título de la Canción / Etiqueta
+                  </label>
+                  <input 
+                    type="text" 
+                    className="w-full text-xs p-1.5 text-gray-900 border border-gray-200 rounded-lg bg-gray-50/50 focus:bg-white focus:border-blue-400 outline-none transition-all"
+                    value={content.title || ''}
+                    onChange={(e) => handleUpdateContentKey('title', e.target.value)}
+                    placeholder="Ej. Nuestra Canción de Boda"
+                  />
+                </div>
               </div>
-              <div>
-                <label className="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Color Elementos</label>
-                <input 
-                  type="color" 
-                  className="w-full h-7 p-0.5 border border-gray-200 rounded bg-gray-50/50 cursor-pointer"
-                  value={selectedElement.style.color || '#2D3748'}
-                  onChange={(e) => handleUpdateStyle('color', e.target.value)}
-                />
+
+              {/* SECCIÓN 2: PERSONALIZACIÓN DEL BOTÓN DE AUDIO */}
+              <div className="p-3 bg-white/70 rounded-2xl border border-gray-200/80 shadow-xs space-y-3">
+                <div className="flex items-center space-x-1.5 border-b border-gray-200/60 pb-2">
+                  <Play className="w-4 h-4 text-blue-600 fill-blue-600" />
+                  <span className="text-[11px] font-bold text-gray-800 uppercase tracking-wider">
+                    Personalización del Botón
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  {/* Relleno Botón Reproducir */}
+                  <div>
+                    <label className="block text-[9.5px] font-semibold text-gray-500 uppercase mb-1">
+                      Fondo Botón (Play)
+                    </label>
+                    <div className="flex items-center space-x-1.5">
+                      <input 
+                        type="color" 
+                        className="w-8 h-8 rounded-lg cursor-pointer border-0 p-0 shrink-0"
+                        value={style.playButtonColor || style.accentColor || '#3B82F6'}
+                        onChange={(e) => {
+                          handleUpdateStyle('playButtonColor', e.target.value);
+                          handleUpdateStyle('accentColor', e.target.value);
+                        }}
+                      />
+                      <input 
+                        type="text"
+                        className="w-full text-[10px] p-1 font-mono uppercase text-gray-800 border border-gray-200 rounded"
+                        value={style.playButtonColor || style.accentColor || '#3B82F6'}
+                        onChange={(e) => {
+                          handleUpdateStyle('playButtonColor', e.target.value);
+                          handleUpdateStyle('accentColor', e.target.value);
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Relleno Botón Pausa */}
+                  <div>
+                    <label className="block text-[9.5px] font-semibold text-gray-500 uppercase mb-1">
+                      Fondo Botón (Pausa)
+                    </label>
+                    <div className="flex items-center space-x-1.5">
+                      <input 
+                        type="color" 
+                        className="w-8 h-8 rounded-lg cursor-pointer border-0 p-0 shrink-0"
+                        value={style.pauseButtonColor || style.playButtonColor || '#EF4444'}
+                        onChange={(e) => handleUpdateStyle('pauseButtonColor', e.target.value)}
+                      />
+                      <input 
+                        type="text"
+                        className="w-full text-[10px] p-1 font-mono uppercase text-gray-800 border border-gray-200 rounded"
+                        value={style.pauseButtonColor || style.playButtonColor || '#EF4444'}
+                        onChange={(e) => handleUpdateStyle('pauseButtonColor', e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Icono Play Color */}
+                  <div>
+                    <label className="block text-[9.5px] font-semibold text-gray-500 uppercase mb-1">
+                      Ícono Reproducir
+                    </label>
+                    <div className="flex items-center space-x-1.5">
+                      <input 
+                        type="color" 
+                        className="w-8 h-8 rounded-lg cursor-pointer border-0 p-0 shrink-0"
+                        value={style.playIconColor || '#FFFFFF'}
+                        onChange={(e) => handleUpdateStyle('playIconColor', e.target.value)}
+                      />
+                      <input 
+                        type="text"
+                        className="w-full text-[10px] p-1 font-mono uppercase text-gray-800 border border-gray-200 rounded"
+                        value={style.playIconColor || '#FFFFFF'}
+                        onChange={(e) => handleUpdateStyle('playIconColor', e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Icono Pause Color */}
+                  <div>
+                    <label className="block text-[9.5px] font-semibold text-gray-500 uppercase mb-1">
+                      Ícono Pausa
+                    </label>
+                    <div className="flex items-center space-x-1.5">
+                      <input 
+                        type="color" 
+                        className="w-8 h-8 rounded-lg cursor-pointer border-0 p-0 shrink-0"
+                        value={style.pauseIconColor || '#FFFFFF'}
+                        onChange={(e) => handleUpdateStyle('pauseIconColor', e.target.value)}
+                      />
+                      <input 
+                        type="text"
+                        className="w-full text-[10px] p-1 font-mono uppercase text-gray-800 border border-gray-200 rounded"
+                        value={style.pauseIconColor || '#FFFFFF'}
+                        onChange={(e) => handleUpdateStyle('pauseIconColor', e.target.value)}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Escala Proporcional del Botón */}
+                <div className="space-y-1 pt-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold text-gray-600 uppercase">
+                      Escala Visual del Botón:
+                    </span>
+                    <span className="text-[10px] font-mono font-bold text-gray-800">
+                      {Math.round((style.buttonSizeScale ?? 1) * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.5"
+                    max="1.5"
+                    step="0.05"
+                    value={style.buttonSizeScale ?? 1}
+                    onChange={(e) => handleUpdateStyle('buttonSizeScale', parseFloat(e.target.value))}
+                    className="w-full accent-blue-600 cursor-pointer"
+                  />
+                  <div className="flex justify-between text-[9px] text-gray-400">
+                    <span>50% (Pequeño)</span>
+                    <span>100% (Proporcional)</span>
+                    <span>150% (Grande)</span>
+                  </div>
+                </div>
+
+                {/* Radio de Bordes del Botón */}
+                <div className="space-y-1 pt-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold text-gray-600 uppercase">
+                      Forma del Botón (Bordes):
+                    </span>
+                    <span className="text-[10px] font-mono font-bold text-gray-800">
+                      {style.buttonBorderRadius !== undefined ? `${style.buttonBorderRadius}px` : 'Circular'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1 pt-0.5">
+                    {[
+                      { label: 'Círculo', val: 9999 },
+                      { label: 'Redondo', val: 16 },
+                      { label: 'Suave', val: 8 },
+                      { label: 'Recto', val: 0 }
+                    ].map(preset => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => handleUpdateStyle('buttonBorderRadius', preset.val)}
+                        className={`py-1 text-[10px] font-semibold rounded-lg border transition-all cursor-pointer ${
+                          (style.buttonBorderRadius ?? 9999) === preset.val
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* SECCIÓN 3: PERSONALIZACIÓN DEL TÍTULO DE LA CANCIÓN */}
+              <div className="p-3 bg-white/70 rounded-2xl border border-gray-200/80 shadow-xs space-y-3">
+                <div className="flex items-center justify-between border-b border-gray-200/60 pb-2">
+                  <div className="flex items-center space-x-1.5">
+                    <Type className="w-4 h-4 text-emerald-600" />
+                    <span className="text-[11px] font-bold text-gray-800 uppercase tracking-wider">
+                      Título de la Canción
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateStyle('showTitle', style.showTitle === false ? true : false)}
+                    className={`px-2 py-0.5 rounded text-[9.5px] font-bold transition-all cursor-pointer ${
+                      style.showTitle !== false
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-gray-200 text-gray-600'
+                    }`}
+                  >
+                    {style.showTitle !== false ? 'Visible' : 'Oculto'}
+                  </button>
+                </div>
+
+                {style.showTitle !== false && (
+                  <div className="space-y-2.5">
+                    {/* Texto del título */}
+                    <div>
+                      <label className="block text-[9.5px] font-semibold text-gray-500 uppercase mb-1">
+                        Texto de la Canción
+                      </label>
+                      <input 
+                        type="text" 
+                        className="w-full text-xs p-1.5 text-gray-900 border border-gray-200 rounded-lg bg-gray-50/50 focus:bg-white focus:border-blue-400 outline-none transition-all"
+                        value={content.title ?? 'Música de Fondo'}
+                        onChange={(e) => handleUpdateContentKey('title', e.target.value)}
+                        placeholder="Ej. Perfect - Ed Sheeran"
+                      />
+                    </div>
+
+                    {/* Tipografía (FontPicker) */}
+                    <div>
+                      <label className="block text-[9.5px] font-semibold text-gray-500 uppercase mb-1">
+                        Fuente Tipográfica
+                      </label>
+                      <FontPicker 
+                        value={style.titleFontFamily || style.fontFamily || 'Montserrat'}
+                        onChange={(font) => {
+                          handleUpdateStyle('titleFontFamily', font);
+                          handleUpdateStyle('fontFamily', font);
+                        }}
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      {/* Tamaño de fuente */}
+                      <div>
+                        <label className="block text-[9.5px] font-semibold text-gray-500 uppercase mb-1">
+                          Tamaño (px)
+                        </label>
+                        <input
+                          type="number"
+                          min="8"
+                          max="48"
+                          className="w-full text-xs p-1.5 text-gray-900 border border-gray-200 rounded-lg bg-gray-50/50 focus:bg-white outline-none"
+                          value={style.titleFontSize || 12}
+                          onChange={(e) => handleUpdateStyle('titleFontSize', parseInt(e.target.value) || 12)}
+                        />
+                      </div>
+
+                      {/* Color de la tipografía */}
+                      <div>
+                        <label className="block text-[9.5px] font-semibold text-gray-500 uppercase mb-1">
+                          Color de Texto
+                        </label>
+                        <div className="flex items-center space-x-1">
+                          <input 
+                            type="color" 
+                            className="w-7 h-7 rounded cursor-pointer border-0 p-0 shrink-0"
+                            value={style.titleColor || style.color || '#2D3748'}
+                            onChange={(e) => {
+                              handleUpdateStyle('titleColor', e.target.value);
+                              handleUpdateStyle('color', e.target.value);
+                            }}
+                          />
+                          <input 
+                            type="text"
+                            className="w-full text-[10px] p-1 font-mono uppercase text-gray-800 border border-gray-200 rounded"
+                            value={style.titleColor || style.color || '#2D3748'}
+                            onChange={(e) => {
+                              handleUpdateStyle('titleColor', e.target.value);
+                              handleUpdateStyle('color', e.target.value);
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Estilo y Alineación */}
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <div>
+                        <label className="block text-[9.5px] font-semibold text-gray-500 uppercase mb-1">
+                          Estilo
+                        </label>
+                        <div className="flex space-x-1">
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateStyle('fontWeight', (style.fontWeight === 'bold' || style.fontWeight === 700) ? 'normal' : 'bold')}
+                            className={`flex-1 py-1 text-xs rounded border flex items-center justify-center cursor-pointer ${
+                              (style.fontWeight === 'bold' || style.fontWeight === 700) ? 'bg-gray-800 text-white' : 'bg-gray-100 text-gray-700'
+                            }`}
+                          >
+                            <Bold className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateStyle('fontStyle', style.fontStyle === 'italic' ? 'normal' : 'italic')}
+                            className={`flex-1 py-1 text-xs rounded border flex items-center justify-center cursor-pointer ${
+                              style.fontStyle === 'italic' ? 'bg-gray-800 text-white' : 'bg-gray-100 text-gray-700'
+                            }`}
+                          >
+                            <Italic className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[9.5px] font-semibold text-gray-500 uppercase mb-1">
+                          Alineación
+                        </label>
+                        <div className="flex space-x-1">
+                          {[
+                            { align: 'left', icon: AlignLeft },
+                            { align: 'center', icon: AlignCenter },
+                            { align: 'right', icon: AlignRight }
+                          ].map(item => (
+                            <button
+                              key={item.align}
+                              type="button"
+                              onClick={() => {
+                                handleUpdateStyle('titleAlign', item.align);
+                                handleUpdateStyle('align', item.align);
+                              }}
+                              className={`flex-1 py-1 text-xs rounded border flex items-center justify-center cursor-pointer ${
+                                (style.titleAlign || style.align || 'left') === item.align ? 'bg-gray-800 text-white' : 'bg-gray-100 text-gray-700'
+                              }`}
+                            >
+                              <item.icon className="w-3.5 h-3.5" />
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* SECCIÓN 4: FONDO, TRANSPARENCIA Y CONTROLES GENERALES */}
+              <div className="p-3 bg-white/70 rounded-2xl border border-gray-200/80 shadow-xs space-y-3">
+                <div className="flex items-center space-x-1.5 border-b border-gray-200/60 pb-2">
+                  <Sliders className="w-4 h-4 text-indigo-600" />
+                  <span className="text-[11px] font-bold text-gray-800 uppercase tracking-wider">
+                    Fondo & Controles
+                  </span>
+                </div>
+
+                {/* Color de Fondo y Toggle Mostrar/Ocultar Fondo */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between p-2 bg-gray-50 rounded-xl border border-gray-200/80">
+                    <span className="text-[10px] font-bold text-gray-700 uppercase">Mostrar Fondo</span>
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateStyle('showBackground', style.showBackground === false ? true : false)}
+                      className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
+                        style.showBackground !== false
+                          ? 'bg-blue-600 text-white shadow-xs'
+                          : 'bg-gray-200 text-gray-600'
+                      }`}
+                    >
+                      {style.showBackground !== false ? 'Mostrar' : 'Ocultar'}
+                    </button>
+                  </div>
+
+                  {style.showBackground !== false && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[9.5px] font-semibold text-gray-500 uppercase mb-1">
+                          Color de Fondo
+                        </label>
+                        <div className="flex items-center space-x-1.5">
+                          <input 
+                            type="color" 
+                            className="w-8 h-8 rounded-lg cursor-pointer border-0 p-0 shrink-0"
+                            value={style.backgroundColor || style.fill || '#EBEBEB'}
+                            onChange={(e) => handleUpdateStyle('backgroundColor', e.target.value)}
+                          />
+                          <input 
+                            type="text"
+                            className="w-full text-[10px] p-1 font-mono uppercase text-gray-800 border border-gray-200 rounded"
+                            value={style.backgroundColor || style.fill || '#EBEBEB'}
+                            onChange={(e) => handleUpdateStyle('backgroundColor', e.target.value)}
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[9.5px] font-semibold text-gray-500 uppercase mb-1">
+                          Redondeo Borde (px)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="99"
+                          className="w-full text-xs p-1.5 text-gray-900 border border-gray-200 rounded-lg bg-gray-50/50 focus:bg-white outline-none"
+                          value={style.borderRadius ?? 24}
+                          onChange={(e) => handleUpdateStyle('borderRadius', parseInt(e.target.value) || 0)}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Slider Opacidad del Fondo */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold text-gray-600 uppercase">Transparencia / Opacidad:</span>
+                    <span className="text-[10px] font-mono font-bold text-gray-800">
+                      {style.containerOpacity ?? 100}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="5"
+                    value={style.containerOpacity ?? 100}
+                    onChange={(e) => handleUpdateStyle('containerOpacity', Number(e.target.value))}
+                    className="w-full accent-blue-600 cursor-pointer"
+                  />
+                  <div className="flex justify-between text-[9px] text-gray-400">
+                    <span>0% (Transparente)</span>
+                    <span>50%</span>
+                    <span>100% (Sólido)</span>
+                  </div>
+                </div>
+
+                {/* Control de Volumen Predeterminado */}
+                <div className="space-y-1 pt-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold text-gray-600 uppercase flex items-center space-x-1">
+                      <Volume2 className="w-3.5 h-3.5 text-blue-600" />
+                      <span>Volumen Inicial:</span>
+                    </span>
+                    <span className="text-[10px] font-mono font-bold text-gray-800">
+                      {content.volume ?? 80}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="5"
+                    value={content.volume ?? 80}
+                    onChange={(e) => handleUpdateContentKey('volume', Number(e.target.value))}
+                    className="w-full accent-blue-600 cursor-pointer"
+                  />
+                </div>
+
+                {/* Toggle Reproducción Automática (Autoplay) */}
+                <div className="flex items-center justify-between p-2 bg-gray-50 rounded-xl border border-gray-200/80 pt-2">
+                  <div>
+                    <span className="text-[10px] font-bold text-gray-700 uppercase block">Reproducción Automática</span>
+                    <span className="text-[9px] text-gray-500">Inicia el audio al cargar la invitación</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateContentKey('autoPlay', !Boolean(content.autoPlay))}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
+                      Boolean(content.autoPlay)
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'bg-gray-200 text-gray-600'
+                    }`}
+                  >
+                    {Boolean(content.autoPlay) ? 'Activado' : 'Desactivado'}
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
         
         {selectedElement.type === 'svg-shape' && (
           <div className="space-y-4">
@@ -2565,7 +3239,7 @@ export const PropertiesPanel: React.FC = () => {
                         min="0"
                         max="50"
                         className="w-full text-xs p-1.5 text-gray-900 border border-gray-200 rounded-lg bg-gray-50/50"
-                        value={selectedElement.style.strokeWidth ?? (selectedElement.style.variant === 'circle' || selectedElement.style.variant === 'oval' ? 2 : 0)}
+                        value={selectedElement.style.strokeWidth ?? 0}
                         onChange={(e) => handleUpdateStyle('strokeWidth', parseInt(e.target.value) || 0)}
                       />
                     </div>
@@ -2590,117 +3264,399 @@ export const PropertiesPanel: React.FC = () => {
 
         {selectedElement.type === 'interactive-button' && (
           <div className="space-y-4">
-            <div>
-              <label className="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Tipografía</label>
-              <FontPicker 
-                value={selectedElement.style.fontFamily || ''}
-                onChange={(font) => handleUpdateStyle('fontFamily', font)}
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Texto del Botón</label>
-              <input 
-                type="text" 
-                className="w-full text-xs p-1.5 text-gray-900 border border-gray-200 rounded-lg bg-gray-50/50 focus:bg-[#EBEBEB] focus:border-blue-400 focus:ring-1 focus:ring-blue-400 outline-none transition-all"
-                value={selectedElement.content.text || ''}
-                onChange={(e) => handleUpdateContent({ ...selectedElement.content, text: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Acción / Destino del Botón</label>
-              <select
-                className="w-full text-xs p-2 text-gray-900 border border-gray-200 rounded-lg bg-gray-50/50 focus:bg-[#EBEBEB] focus:border-blue-400 focus:ring-1 focus:ring-blue-400 outline-none transition-all mb-2"
-                value={
-                  selectedElement.content.linkUrl === '#rsvp-section' 
-                    ? '#rsvp-section'
-                    : selectedElement.content.linkUrl === '#event-details-section'
-                    ? '#event-details-section'
-                    : selectedElement.content.linkUrl === '#gift-registry-section'
-                    ? '#gift-registry-section'
-                    : selectedElement.content.linkUrl === '#wishes-wall-section'
-                    ? '#wishes-wall-section'
-                    : selectedElement.content.linkUrl === '#protocol-pass-section'
-                    ? '#protocol-pass-section'
-                    : selectedElement.content.actionType === 'copy-link'
-                    ? '__copy_link__'
-                    : '__custom_url__'
-                }
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (val === '__copy_link__') {
-                    handleUpdateContent({
-                      ...selectedElement.content,
-                      actionType: 'copy-link'
-                    });
-                  } else if (val === '__custom_url__') {
-                    handleUpdateContent({
-                      ...selectedElement.content,
-                      actionType: 'open-url'
-                    });
-                  } else {
-                    // Internal section link
-                    handleUpdateContent({
-                      ...selectedElement.content,
-                      actionType: 'scroll-to-section',
-                      linkUrl: val
-                    });
-                  }
-                }}
-              >
-                <optgroup label="Secciones Web Invitados (Opción 2)">
-                  <option value="#rsvp-section">Confirmar Asistencia (RSVP)</option>
-                  <option value="#event-details-section">Cómo llegar / Ubicación y Horarios</option>
-                  <option value="#gift-registry-section">Mesa de Regalos / Datos Bancarios</option>
-                  <option value="#wishes-wall-section">Muro de Firmas y Deseos</option>
-                  <option value="#protocol-pass-section">Pase de Entrada / Protocolo</option>
-                </optgroup>
-                <optgroup label="Otras Acciones">
-                  <option value="__custom_url__">Enlace Externo Personalizado (URL)</option>
-                  <option value="__copy_link__">Copiar Texto al Portapapeles</option>
-                </optgroup>
-              </select>
+            {/* 1. TEXTO Y COMPORTAMIENTO PRINCIPAL */}
+            <div className="p-3.5 bg-[#EBEBEB] shadow-[inset_3px_3px_6px_#d1d1d1,inset_-3px_-3px_6px_#ffffff] rounded-2xl border border-gray-200/40 space-y-3">
+              <span className="block text-[11px] font-bold text-gray-700 uppercase tracking-wider">
+                Contenido del Botón
+              </span>
+
+              <div>
+                <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">
+                  Texto del Botón
+                </label>
+                <input 
+                  type="text" 
+                  className="w-full text-xs p-2 text-gray-900 border border-gray-200 rounded-xl bg-[#EBEBEB] shadow-[inset_2px_2px_4px_#d1d1d1,inset_-2px_-2px_4px_#ffffff] focus:border-blue-400 outline-none transition-all"
+                  value={selectedElement.content.text || ''}
+                  onChange={(e) => handleUpdateContent({ ...selectedElement.content, text: e.target.value })}
+                  placeholder="CONFIRMAR ASISTENCIA"
+                />
+              </div>
+
+              {/* Interruptor de interacción */}
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-[10px] font-bold text-gray-600 uppercase tracking-wider">
+                  Habilitar Interacción (Clic)
+                </span>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="sr-only peer"
+                    checked={selectedElement.content.interactive !== false}
+                    onChange={(e) => handleUpdateContent({ ...selectedElement.content, interactive: e.target.checked })}
+                  />
+                  <div className="w-9 h-5 bg-gray-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
+                </label>
+              </div>
             </div>
 
-            <div>
-              <label className="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1">
-                {selectedElement.content.actionType === 'copy-link' ? 'Texto a Copiar' : 'Enlace / ID de Destino'}
-              </label>
-              <input 
-                type="text" 
-                className="w-full text-xs p-1.5 text-gray-900 border border-gray-200 rounded-lg bg-gray-50/50 focus:bg-[#EBEBEB] focus:border-blue-400 focus:ring-1 focus:ring-blue-400 outline-none transition-all"
-                value={selectedElement.content.linkUrl || ''}
-                onChange={(e) => handleUpdateContent({ ...selectedElement.content, linkUrl: e.target.value })}
-                placeholder="#rsvp-section o https://..."
-              />
+            {/* 2. TIPOGRAFÍA Y FORMATO */}
+            <div className="p-3.5 bg-[#EBEBEB] shadow-[inset_3px_3px_6px_#d1d1d1,inset_-3px_-3px_6px_#ffffff] rounded-2xl border border-gray-200/40 space-y-3">
+              <span className="block text-[11px] font-bold text-gray-700 uppercase tracking-wider">
+                Tipografía & Texto
+              </span>
+
+              <div>
+                <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">Fuente</label>
+                <FontPicker 
+                  value={selectedElement.style.fontFamily || 'Montserrat'}
+                  onChange={(font) => handleUpdateStyle('fontFamily', font)}
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">
+                    Tamaño: {selectedElement.style.fontSize || 14}px
+                  </label>
+                  <input
+                    type="range"
+                    min="10"
+                    max="36"
+                    value={selectedElement.style.fontSize || 14}
+                    onChange={(e) => handleUpdateStyle('fontSize', parseInt(e.target.value))}
+                    className="w-full accent-blue-600 cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">
+                    Color de Texto
+                  </label>
+                  <div className="flex items-center space-x-1.5">
+                    <input 
+                      type="color" 
+                      className="w-7 h-7 p-0.5 rounded-lg border border-gray-300 bg-[#EBEBEB] cursor-pointer shrink-0"
+                      value={selectedElement.style.color || '#FFFFFF'}
+                      onChange={(e) => handleUpdateStyle('color', e.target.value)}
+                    />
+                    <input
+                      type="text"
+                      className="w-full text-[10px] font-mono px-1.5 py-1 text-gray-700 rounded-lg border border-gray-200 bg-[#EBEBEB] uppercase"
+                      value={selectedElement.style.color || '#FFFFFF'}
+                      onChange={(e) => handleUpdateStyle('color', e.target.value)}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Estilos: Negrita, Cursiva, Alineación */}
+              <div className="flex items-center justify-between pt-1">
+                <div className="flex items-center space-x-1 bg-[#EBEBEB] p-1 rounded-xl shadow-[inset_2px_2px_4px_#d1d1d1,inset_-2px_-2px_4px_#ffffff]">
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateStyle('fontWeight', selectedElement.style.fontWeight === 'bold' ? 'normal' : 'bold')}
+                    className={`p-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                      selectedElement.style.fontWeight === 'bold'
+                        ? 'bg-blue-600 text-white shadow-sm'
+                        : 'text-gray-600 hover:text-gray-900'
+                    }`}
+                    title="Negrita"
+                  >
+                    <Bold className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateStyle('fontStyle', selectedElement.style.fontStyle === 'italic' ? 'normal' : 'italic')}
+                    className={`p-1.5 rounded-lg text-xs transition-all cursor-pointer ${
+                      selectedElement.style.fontStyle === 'italic'
+                        ? 'bg-blue-600 text-white shadow-sm'
+                        : 'text-gray-600 hover:text-gray-900'
+                    }`}
+                    title="Cursiva"
+                  >
+                    <Italic className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="flex items-center space-x-1 bg-[#EBEBEB] p-1 rounded-xl shadow-[inset_2px_2px_4px_#d1d1d1,inset_-2px_-2px_4px_#ffffff]">
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateStyle('align', 'left')}
+                    className={`p-1.5 rounded-lg transition-all cursor-pointer ${
+                      selectedElement.style.align === 'left'
+                        ? 'bg-blue-600 text-white shadow-sm'
+                        : 'text-gray-600 hover:text-gray-900'
+                    }`}
+                    title="Alinear a la izquierda"
+                  >
+                    <AlignLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateStyle('align', 'center')}
+                    className={`p-1.5 rounded-lg transition-all cursor-pointer ${
+                      (!selectedElement.style.align || selectedElement.style.align === 'center')
+                        ? 'bg-blue-600 text-white shadow-sm'
+                        : 'text-gray-600 hover:text-gray-900'
+                    }`}
+                    title="Centrar"
+                  >
+                    <AlignCenter className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateStyle('align', 'right')}
+                    className={`p-1.5 rounded-lg transition-all cursor-pointer ${
+                      selectedElement.style.align === 'right'
+                        ? 'bg-blue-600 text-white shadow-sm'
+                        : 'text-gray-600 hover:text-gray-900'
+                    }`}
+                    title="Alinear a la derecha"
+                  >
+                    <AlignRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
             </div>
-            <div>
-              <label className="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Variante</label>
-              <select
-                className="w-full text-xs p-1.5 text-gray-900 border border-gray-200 rounded-lg bg-gray-50/50 focus:bg-[#EBEBEB] focus:border-blue-400 focus:ring-1 focus:ring-blue-400 outline-none transition-all"
-                value={selectedElement.style.variant || 'solid'}
-                onChange={(e) => handleUpdateStyle('variant', e.target.value)}
-              >
-                <option value="solid">Sólido</option>
-                <option value="outline">Contorno</option>
-              </select>
+
+            {/* 3. APARIENCIA, BORDES Y COLORES */}
+            <div className="p-3.5 bg-[#EBEBEB] shadow-[inset_3px_3px_6px_#d1d1d1,inset_-3px_-3px_6px_#ffffff] rounded-2xl border border-gray-200/40 space-y-3">
+              <span className="block text-[11px] font-bold text-gray-700 uppercase tracking-wider">
+                Apariencia & Bordes
+              </span>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">Variante</label>
+                  <select
+                    className="w-full text-xs p-1.5 text-gray-900 border border-gray-200 rounded-xl bg-[#EBEBEB] shadow-[inset_2px_2px_4px_#d1d1d1,inset_-2px_-2px_4px_#ffffff] focus:border-blue-400 outline-none"
+                    value={selectedElement.style.variant || 'solid'}
+                    onChange={(e) => handleUpdateStyle('variant', e.target.value)}
+                  >
+                    <option value="solid">Sólido</option>
+                    <option value="outline">Contorno</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">
+                    Color de Relleno
+                  </label>
+                  <div className="flex items-center space-x-1.5">
+                    <input 
+                      type="color" 
+                      className="w-7 h-7 p-0.5 rounded-lg border border-gray-300 bg-[#EBEBEB] cursor-pointer shrink-0"
+                      value={selectedElement.style.backgroundColor || '#2D3748'}
+                      onChange={(e) => handleUpdateStyle('backgroundColor', e.target.value)}
+                    />
+                    <input
+                      type="text"
+                      className="w-full text-[10px] font-mono px-1.5 py-1 text-gray-700 rounded-lg border border-gray-200 bg-[#EBEBEB] uppercase"
+                      value={selectedElement.style.backgroundColor || '#2D3748'}
+                      onChange={(e) => handleUpdateStyle('backgroundColor', e.target.value)}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Bordes */}
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <div>
+                  <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">
+                    Ancho Borde: {selectedElement.style.borderWidth !== undefined ? selectedElement.style.borderWidth : (selectedElement.style.variant === 'outline' ? 2 : 0)}px
+                  </label>
+                  <input
+                    type="range"
+                    min="0"
+                    max="10"
+                    value={selectedElement.style.borderWidth !== undefined ? selectedElement.style.borderWidth : (selectedElement.style.variant === 'outline' ? 2 : 0)}
+                    onChange={(e) => handleUpdateStyle('borderWidth', parseInt(e.target.value))}
+                    className="w-full accent-blue-600 cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">
+                    Color Borde
+                  </label>
+                  <div className="flex items-center space-x-1.5">
+                    <input 
+                      type="color" 
+                      className="w-7 h-7 p-0.5 rounded-lg border border-gray-300 bg-[#EBEBEB] cursor-pointer shrink-0"
+                      value={selectedElement.style.borderColor || selectedElement.style.backgroundColor || '#2D3748'}
+                      onChange={(e) => handleUpdateStyle('borderColor', e.target.value)}
+                    />
+                    <input
+                      type="text"
+                      className="w-full text-[10px] font-mono px-1.5 py-1 text-gray-700 rounded-lg border border-gray-200 bg-[#EBEBEB] uppercase"
+                      value={selectedElement.style.borderColor || selectedElement.style.backgroundColor || '#2D3748'}
+                      onChange={(e) => handleUpdateStyle('borderColor', e.target.value)}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Radio de Esquinas (Border Radius) */}
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">
+                    Radio de Esquinas: {selectedElement.style.borderRadius !== undefined ? selectedElement.style.borderRadius : 20}px
+                  </label>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="50"
+                  value={selectedElement.style.borderRadius !== undefined ? selectedElement.style.borderRadius : 20}
+                  onChange={(e) => handleUpdateStyle('borderRadius', parseInt(e.target.value))}
+                  className="w-full accent-blue-600 cursor-pointer mb-2"
+                />
+                <div className="grid grid-cols-4 gap-1">
+                  {[
+                    { label: 'Recto', val: 0 },
+                    { label: 'Suave', val: 12 },
+                    { label: 'Redondo', val: 24 },
+                    { label: 'Píldora', val: 999 }
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => handleUpdateStyle('borderRadius', preset.val)}
+                      className={`py-1 text-[10px] font-semibold rounded-lg bg-[#EBEBEB] border border-gray-300 shadow-[2px_2px_4px_#d1d1d1,-2px_-2px_4px_#ffffff] hover:bg-white active:shadow-[inset_2px_2px_4px_#d1d1d1] transition-all cursor-pointer ${
+                        (selectedElement.style.borderRadius ?? 20) === preset.val ? 'ring-1 ring-blue-500 font-bold text-blue-600' : 'text-gray-600'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
-            <div>
-              <label className="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Color Fondo / Borde</label>
-              <input 
-                type="color" 
-                className="w-full h-7 p-0.5 border border-gray-200 rounded bg-gray-50/50 cursor-pointer"
-                value={selectedElement.style.backgroundColor || '#000000'}
-                onChange={(e) => handleUpdateStyle('backgroundColor', e.target.value)}
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Color Texto</label>
-              <input 
-                type="color" 
-                className="w-full h-7 p-0.5 border border-gray-200 rounded bg-gray-50/50 cursor-pointer"
-                value={selectedElement.style.color || '#ffffff'}
-                onChange={(e) => handleUpdateStyle('color', e.target.value)}
-              />
+
+            {/* 4. ACCIÓN Y DESTINO DEL BOTÓN */}
+            <div className="p-3.5 bg-[#EBEBEB] shadow-[inset_3px_3px_6px_#d1d1d1,inset_-3px_-3px_6px_#ffffff] rounded-2xl border border-gray-200/40 space-y-3">
+              <span className="block text-[11px] font-bold text-gray-700 uppercase tracking-wider">
+                Acción / Destino del Botón
+              </span>
+
+              <div>
+                <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">
+                  Destino Predefinido
+                </label>
+                <select
+                  className="w-full text-xs p-2 text-gray-900 border border-gray-200 rounded-xl bg-[#EBEBEB] shadow-[inset_2px_2px_4px_#d1d1d1,inset_-2px_-2px_4px_#ffffff] focus:border-blue-400 outline-none transition-all mb-2"
+                  value={
+                    selectedElement.content.locationSource === 'receptionVenue' || selectedElement.content.actionType === 'reception-maps'
+                      ? '__reception_maps__'
+                      : selectedElement.content.actionType === 'rsvp' || selectedElement.content.linkUrl === '#rsvp-section'
+                      ? '#rsvp-section'
+                      : selectedElement.content.linkUrl === '#event-details-section'
+                      ? '#event-details-section'
+                      : selectedElement.content.linkUrl === '#gift-registry-section'
+                      ? '#gift-registry-section'
+                      : selectedElement.content.linkUrl === '#wishes-wall-section'
+                      ? '#wishes-wall-section'
+                      : selectedElement.content.linkUrl === '#protocol-pass-section'
+                      ? '#protocol-pass-section'
+                      : selectedElement.content.actionType === 'copy-link'
+                      ? '__copy_link__'
+                      : '__custom_url__'
+                  }
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === '__reception_maps__') {
+                      const receptionMapsUrl = resolveReceptionMapsUrl(eventData?.receptionVenue);
+                      handleUpdateContent({
+                        ...selectedElement.content,
+                        actionType: 'open-url',
+                        locationSource: 'receptionVenue',
+                        linkUrl: receptionMapsUrl
+                      });
+                    } else if (val === '__copy_link__') {
+                      handleUpdateContent({
+                        ...selectedElement.content,
+                        actionType: 'copy-link',
+                        locationSource: undefined
+                      });
+                    } else if (val === '__custom_url__') {
+                      handleUpdateContent({
+                        ...selectedElement.content,
+                        actionType: 'open-url',
+                        locationSource: undefined
+                      });
+                    } else if (val === '#rsvp-section') {
+                      handleUpdateContent({
+                        ...selectedElement.content,
+                        actionType: 'rsvp',
+                        locationSource: undefined,
+                        linkUrl: '#rsvp-section'
+                      });
+                    } else {
+                      handleUpdateContent({
+                        ...selectedElement.content,
+                        actionType: 'scroll-to-section',
+                        locationSource: undefined,
+                        linkUrl: val
+                      });
+                    }
+                  }}
+                >
+                  <optgroup label="Ubicación Directa (Ajustes)">
+                    <option value="__reception_maps__">Enlace Google Maps / Waze (Sede Recepción)</option>
+                  </optgroup>
+                  <optgroup label="Secciones de la Invitación Web">
+                    <option value="#rsvp-section">Confirmar Asistencia (RSVP)</option>
+                    <option value="#event-details-section">Cómo llegar / Ubicación y Horarios</option>
+                    <option value="#gift-registry-section">Mesa de Regalos / Datos Bancarios</option>
+                    <option value="#wishes-wall-section">Muro de Firmas y Deseos</option>
+                    <option value="#protocol-pass-section">Pase de Entrada / Protocolo</option>
+                  </optgroup>
+                  <optgroup label="Otras Acciones">
+                    <option value="__custom_url__">Enlace Externo Personalizado (URL)</option>
+                    <option value="__copy_link__">Copiar Texto al Portapapeles</option>
+                  </optgroup>
+                </select>
+              </div>
+
+              {selectedElement.content.locationSource === 'receptionVenue' || selectedElement.content.actionType === 'reception-maps' ? (
+                <div className="space-y-1.5">
+                  <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider">
+                    Enlace de Google Maps / Waze (Ajustes)
+                  </label>
+                  {(() => {
+                    const liveReceptionMapsUrl = resolveReceptionMapsUrl(eventData?.receptionVenue, selectedElement.content.linkUrl);
+                    return (
+                      <>
+                        <input
+                          type="text"
+                          readOnly
+                          className="w-full text-xs p-2 text-gray-700 border border-gray-200 rounded-xl bg-[#E2E2E2] shadow-[inset_2px_2px_4px_#d1d1d1,inset_-2px_-2px_4px_#ffffff] outline-none cursor-default"
+                          value={liveReceptionMapsUrl || 'Sin enlace configurado en Ajustes'}
+                        />
+                        <p className="text-[10px] text-gray-500 leading-snug">
+                          {liveReceptionMapsUrl
+                            ? 'Al hacer clic abrirá automáticamente el enlace guardado en Sede de la Recepción & Fiesta.'
+                            : 'Configura "Enlace de Google Maps / Waze" en Ajustes → Sede de la Recepción & Fiesta.'}
+                        </p>
+                      </>
+                    );
+                  })()}
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">
+                    {selectedElement.content.actionType === 'copy-link' ? 'Texto a Copiar' : 'Enlace / ID de Destino'}
+                  </label>
+                  <input 
+                    type="text" 
+                    className="w-full text-xs p-2 text-gray-900 border border-gray-200 rounded-xl bg-[#EBEBEB] shadow-[inset_2px_2px_4px_#d1d1d1,inset_-2px_-2px_4px_#ffffff] focus:border-blue-400 outline-none transition-all"
+                    value={selectedElement.content.linkUrl || ''}
+                    onChange={(e) => handleUpdateContent({ ...selectedElement.content, linkUrl: e.target.value, locationSource: undefined })}
+                    placeholder="#rsvp-section o https://..."
+                  />
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -2716,6 +3672,35 @@ export const PropertiesPanel: React.FC = () => {
                 onChange={(e) => handleUpdateContent({ ...selectedElement.content, title: e.target.value })}
               />
             </div>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              <div>
+                <label className="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Posición del Título</label>
+                <select
+                  className="w-full text-xs p-1.5 text-gray-900 border border-gray-200 rounded-lg bg-gray-50/50 focus:bg-[#EBEBEB] focus:border-blue-400 outline-none transition-all"
+                  value={selectedElement.style.titlePosition || 'top'}
+                  onChange={(e) => handleUpdateStyle('titlePosition', e.target.value)}
+                >
+                  <option value="top">Arriba (Superior)</option>
+                  <option value="bottom">Abajo (Inferior)</option>
+                  <option value="hidden">Oculto (Sin título)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Alineación Título</label>
+                <select
+                  className="w-full text-xs p-1.5 text-gray-900 border border-gray-200 rounded-lg bg-gray-50/50 focus:bg-[#EBEBEB] focus:border-blue-400 outline-none transition-all"
+                  value={selectedElement.style.titleAlign || 'center'}
+                  onChange={(e) => handleUpdateStyle('titleAlign', e.target.value)}
+                >
+                  <option value="left">Izquierda</option>
+                  <option value="center">Centro</option>
+                  <option value="right">Derecha</option>
+                </select>
+              </div>
+            </div>
+
             <div>
               <label className="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Mensaje Final (Expirado)</label>
               <input 
@@ -2756,6 +3741,160 @@ export const PropertiesPanel: React.FC = () => {
                 onChange={(e) => handleUpdateContent({ ...selectedElement.content, showSeconds: e.target.checked })}
               />
             </div>
+            {/* Tamaños de Tipografía */}
+            <div className="p-2.5 bg-white/60 rounded-xl border border-gray-200/80 space-y-2">
+              <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block">Tamaños de Tipografía</span>
+              
+              <div>
+                <div className="flex items-center justify-between text-[10px] font-semibold text-gray-600 mb-1">
+                  <span>Tamaño Título (Faltan...)</span>
+                  <div className="flex items-center space-x-1">
+                    <input 
+                      type="number" 
+                      className="w-14 text-xs p-1 text-center font-mono text-gray-900 border border-gray-200 rounded bg-white"
+                      value={selectedElement.style.titleFontSize || 14}
+                      onChange={(e) => handleUpdateStyle('titleFontSize', parseInt(e.target.value) || 14)}
+                    />
+                    <span className="font-mono">px</span>
+                  </div>
+                </div>
+                <input 
+                  type="range"
+                  min="6"
+                  max="80"
+                  step="1"
+                  className="w-full accent-[#2D3748] cursor-pointer"
+                  value={selectedElement.style.titleFontSize || 14}
+                  onChange={(e) => handleUpdateStyle('titleFontSize', parseInt(e.target.value) || 14)}
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between text-[10px] font-semibold text-gray-600 mb-1">
+                  <span>Tamaño Números</span>
+                  <div className="flex items-center space-x-1">
+                    <input 
+                      type="number" 
+                      className="w-14 text-xs p-1 text-center font-mono text-gray-900 border border-gray-200 rounded bg-white"
+                      value={selectedElement.style.numberSize || 24}
+                      onChange={(e) => handleUpdateStyle('numberSize', parseInt(e.target.value) || 24)}
+                    />
+                    <span className="font-mono">px</span>
+                  </div>
+                </div>
+                <input 
+                  type="range"
+                  min="8"
+                  max="120"
+                  step="1"
+                  className="w-full accent-[#2D3748] cursor-pointer"
+                  value={selectedElement.style.numberSize || 24}
+                  onChange={(e) => handleUpdateStyle('numberSize', parseInt(e.target.value) || 24)}
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between text-[10px] font-semibold text-gray-600 mb-1">
+                  <span>Tamaño Etiquetas (días, hrs...)</span>
+                  <div className="flex items-center space-x-1">
+                    <input 
+                      type="number" 
+                      className="w-14 text-xs p-1 text-center font-mono text-gray-900 border border-gray-200 rounded bg-white"
+                      value={selectedElement.style.labelSize || 10}
+                      onChange={(e) => handleUpdateStyle('labelSize', parseInt(e.target.value) || 10)}
+                    />
+                    <span className="font-mono">px</span>
+                  </div>
+                </div>
+                <input 
+                  type="range"
+                  min="6"
+                  max="60"
+                  step="1"
+                  className="w-full accent-[#2D3748] cursor-pointer"
+                  value={selectedElement.style.labelSize || 10}
+                  onChange={(e) => handleUpdateStyle('labelSize', parseInt(e.target.value) || 10)}
+                />
+              </div>
+            </div>
+
+            {/* Espaciados e Interlíneas */}
+            <div className="p-2.5 bg-white/60 rounded-xl border border-gray-200/80 space-y-2">
+              <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block">Espaciados Interlineales</span>
+              
+              <div>
+                <div className="flex items-center justify-between text-[10px] font-semibold text-gray-600 mb-1">
+                  <span>Espacio Título - Números</span>
+                  <div className="flex items-center space-x-1">
+                    <input 
+                      type="number" 
+                      className="w-14 text-xs p-1 text-center font-mono text-gray-900 border border-gray-200 rounded bg-white"
+                      value={selectedElement.style.titleGap ?? 12}
+                      onChange={(e) => handleUpdateStyle('titleGap', parseInt(e.target.value) || 0)}
+                    />
+                    <span className="font-mono">px</span>
+                  </div>
+                </div>
+                <input 
+                  type="range"
+                  min="0"
+                  max="60"
+                  step="1"
+                  className="w-full accent-[#2D3748] cursor-pointer"
+                  value={selectedElement.style.titleGap ?? 12}
+                  onChange={(e) => handleUpdateStyle('titleGap', parseInt(e.target.value) || 0)}
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between text-[10px] font-semibold text-gray-600 mb-1">
+                  <span>Espacio Números - Etiquetas</span>
+                  <div className="flex items-center space-x-1">
+                    <input 
+                      type="number" 
+                      className="w-14 text-xs p-1 text-center font-mono text-gray-900 border border-gray-200 rounded bg-white"
+                      value={selectedElement.style.labelGap ?? 4}
+                      onChange={(e) => handleUpdateStyle('labelGap', parseInt(e.target.value) || 0)}
+                    />
+                    <span className="font-mono">px</span>
+                  </div>
+                </div>
+                <input 
+                  type="range"
+                  min="0"
+                  max="40"
+                  step="1"
+                  className="w-full accent-[#2D3748] cursor-pointer"
+                  value={selectedElement.style.labelGap ?? 4}
+                  onChange={(e) => handleUpdateStyle('labelGap', parseInt(e.target.value) || 0)}
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between text-[10px] font-semibold text-gray-600 mb-1">
+                  <span>Separación entre Columnas/Tarjetas</span>
+                  <div className="flex items-center space-x-1">
+                    <input 
+                      type="number" 
+                      className="w-14 text-xs p-1 text-center font-mono text-gray-900 border border-gray-200 rounded bg-white"
+                      value={selectedElement.style.gap ?? 12}
+                      onChange={(e) => handleUpdateStyle('gap', parseInt(e.target.value) || 0)}
+                    />
+                    <span className="font-mono">px</span>
+                  </div>
+                </div>
+                <input 
+                  type="range"
+                  min="2"
+                  max="60"
+                  step="1"
+                  className="w-full accent-[#2D3748] cursor-pointer"
+                  value={selectedElement.style.gap ?? 12}
+                  onChange={(e) => handleUpdateStyle('gap', parseInt(e.target.value) || 0)}
+                />
+              </div>
+            </div>
+
             <div className="grid grid-cols-2 gap-1.5">
               <div>
                 <label className="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Fuente Números</label>
@@ -2772,7 +3911,7 @@ export const PropertiesPanel: React.FC = () => {
                 />
               </div>
             </div>
-                        <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-2 gap-1.5">
               <div>
                 <label className="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Color Números</label>
                 <input 
@@ -3001,6 +4140,448 @@ export const PropertiesPanel: React.FC = () => {
             </div>
           </div>
         )}
+
+        {/* FALLING PETALS CUSTOMIZATION PANEL (Section 5) */}
+        {selectedElement.type === 'falling-petals' && (() => {
+          const petalsCfg = normalizeFallingPetalsConfig(selectedElement.content);
+          const updatePetalsConfig = (partial: Partial<typeof petalsCfg>) => {
+            const nextCfg = normalizeFallingPetalsConfig({
+              ...petalsCfg,
+              ...partial
+            });
+            updateElement(selectedElement.id, {
+              content: nextCfg
+            });
+          };
+
+          return (
+            <div className="space-y-3.5 pt-2 border-t border-gray-200/60">
+              {/* Header & Reset to original petalos.html */}
+              <div className="p-3 rounded-2xl bg-pink-50/70 border border-pink-200/70 flex items-center justify-between">
+                <div className="flex items-center space-x-2">
+                  <div className="w-7 h-7 rounded-xl bg-white shadow-2xs flex items-center justify-center text-pink-500">
+                    <Flower2 className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h4 className="text-[11px] font-bold text-gray-800 uppercase tracking-wide">
+                      Pétalos Cayendo
+                    </h4>
+                    <p className="text-[9px] text-gray-500">
+                      Recorte activo • {petalsCfg.petalCount} partículas
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => updateElement(selectedElement.id, { content: { ...DEFAULT_FALLING_PETALS_CONFIG } })}
+                  className="px-2 py-1 rounded-lg bg-white hover:bg-pink-100/60 text-[10px] font-semibold text-pink-700 border border-pink-200 transition-colors cursor-pointer flex items-center space-x-1"
+                  title="Restaurar valores originales de petalos.html"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Original</span>
+                </button>
+              </div>
+
+              {/* 1. Tipo de Pétalo y Paleta de Colores */}
+              <div className="p-3 bg-white/75 rounded-2xl border border-gray-200/80 space-y-2.5">
+                <label className="block text-[10px] font-bold text-gray-600 uppercase tracking-wider">
+                  1. Tipo de Pétalo y Paleta
+                </label>
+
+                <div>
+                  <span className="block text-[9px] font-semibold text-gray-500 uppercase mb-1">
+                    Forma del Pétalo
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {([
+                      { id: 'clasico', label: '🌸 Cerezo Clásico' },
+                      { id: 'rosa', label: '🌹 Pétalo de Rosa' },
+                      { id: 'hoja', label: '🍃 Hoja Botánica' },
+                      { id: 'corazon', label: '💗 Flor Corazón' }
+                    ] as Array<{ id: PetalShapeType; label: string }>).map(shapeOpt => (
+                      <button
+                        key={shapeOpt.id}
+                        type="button"
+                        onClick={() => updatePetalsConfig({ petalShape: shapeOpt.id })}
+                        className={`py-1.5 px-2 rounded-xl text-[10px] font-semibold border transition-all cursor-pointer ${
+                          petalsCfg.petalShape === shapeOpt.id
+                            ? 'bg-[#2D3748] text-white border-[#2D3748]'
+                            : 'bg-[#EBEBEB] text-gray-700 border-transparent hover:bg-white'
+                        }`}
+                      >
+                        {shapeOpt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <span className="block text-[9px] font-semibold text-gray-500 uppercase mb-1">
+                    Paleta de Color
+                  </span>
+                  <select
+                    value={petalsCfg.petalType}
+                    onChange={(e) => {
+                      const newType = e.target.value as PetalPaletteType;
+                      if (newType !== 'personalizado') {
+                        updatePetalsConfig({
+                          petalType: newType,
+                          colors: [...PETAL_PALETTES[newType].colors]
+                        });
+                      } else {
+                        updatePetalsConfig({ petalType: 'personalizado' });
+                      }
+                    }}
+                    className="w-full text-xs p-2 rounded-xl bg-[#EBEBEB] shadow-[inset_2px_2px_4px_#d1d1d1,inset_-2px_-2px_4px_#ffffff] text-gray-800 font-medium outline-none"
+                  >
+                    {Object.entries(PETAL_PALETTES).map(([key, item]) => (
+                      <option key={key} value={key}>
+                        {item.label}
+                      </option>
+                    ))}
+                    <option value="personalizado">Paleta Personalizada</option>
+                  </select>
+                </div>
+
+                {/* Swatches de colores */}
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-[9px] font-semibold text-gray-500 uppercase">
+                      Tonos de los Pétalos ({petalsCfg.colors.length})
+                    </span>
+                  </div>
+                  <div className="flex items-center flex-wrap gap-2">
+                    {petalsCfg.colors.map((hexColor, idx) => (
+                      <label
+                        key={`${idx}-${hexColor}`}
+                        className="relative w-7 h-7 rounded-full border-2 border-white shadow-sm cursor-pointer overflow-hidden flex items-center justify-center"
+                        style={{ backgroundColor: hexColor }}
+                        title={`Cambiar color ${idx + 1}: ${hexColor}`}
+                      >
+                        <input
+                          type="color"
+                          value={hexColor}
+                          onChange={(e) => {
+                            const updated = [...petalsCfg.colors];
+                            updated[idx] = e.target.value;
+                            updatePetalsConfig({
+                              petalType: 'personalizado',
+                              colors: updated
+                            });
+                          }}
+                          className="opacity-0 inset-0 absolute cursor-pointer w-full h-full"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* 2. Cantidad y Velocidad de Caída */}
+              <div className="p-3 bg-white/75 rounded-2xl border border-gray-200/80 space-y-3">
+                <label className="block text-[10px] font-bold text-gray-600 uppercase tracking-wider">
+                  2. Cantidad y Velocidad
+                </label>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-[10px] font-semibold text-gray-600">Cantidad de pétalos</span>
+                    <span className="text-[10px] font-mono font-bold text-gray-800">{petalsCfg.petalCount}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="5"
+                    max="200"
+                    step="5"
+                    value={petalsCfg.petalCount}
+                    onChange={(e) => updatePetalsConfig({ petalCount: parseInt(e.target.value, 10) || 60 })}
+                    className="w-full accent-pink-500 cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-[10px] font-semibold text-gray-600">Velocidad de caída</span>
+                    <span className="text-[10px] font-mono font-bold text-gray-800">{petalsCfg.fallSpeed.toFixed(1)}x</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.2"
+                    max="3.5"
+                    step="0.1"
+                    value={petalsCfg.fallSpeed}
+                    onChange={(e) => updatePetalsConfig({ fallSpeed: parseFloat(e.target.value) || 1.0 })}
+                    className="w-full accent-pink-500 cursor-pointer"
+                  />
+                  <div className="grid grid-cols-3 gap-1 mt-1">
+                    {[
+                      { label: 'Suave (0.6x)', val: 0.6 },
+                      { label: 'Normal (1.0x)', val: 1.0 },
+                      { label: 'Rápida (1.8x)', val: 1.8 }
+                    ].map(sp => (
+                      <button
+                        key={sp.val}
+                        type="button"
+                        onClick={() => updatePetalsConfig({ fallSpeed: sp.val })}
+                        className={`py-1 rounded-lg text-[9px] font-semibold cursor-pointer ${
+                          Math.abs(petalsCfg.fallSpeed - sp.val) < 0.05
+                            ? 'bg-pink-500 text-white'
+                            : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                        }`}
+                      >
+                        {sp.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* 3. Tamaño Mínimo y Máximo */}
+              <div className="p-3 bg-white/75 rounded-2xl border border-gray-200/80 space-y-2.5">
+                <label className="block text-[10px] font-bold text-gray-600 uppercase tracking-wider">
+                  3. Tamaño de los Pétalos (px)
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[9px] font-semibold text-gray-500 uppercase mb-0.5">
+                      Tamaño Mínimo ({petalsCfg.minSize}px)
+                    </label>
+                    <input
+                      type="number"
+                      min="3"
+                      max={petalsCfg.maxSize}
+                      value={petalsCfg.minSize}
+                      onChange={(e) => {
+                        const val = Math.max(3, parseInt(e.target.value, 10) || 8);
+                        updatePetalsConfig({
+                          minSize: val,
+                          maxSize: Math.max(val, petalsCfg.maxSize)
+                        });
+                      }}
+                      className="w-full text-xs p-1.5 text-gray-800 bg-[#EBEBEB] shadow-[inset_2px_2px_4px_#d1d1d1,inset_-2px_-2px_4px_#ffffff] rounded-lg outline-none font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[9px] font-semibold text-gray-500 uppercase mb-0.5">
+                      Tamaño Máximo ({petalsCfg.maxSize}px)
+                    </label>
+                    <input
+                      type="number"
+                      min={petalsCfg.minSize}
+                      max="80"
+                      value={petalsCfg.maxSize}
+                      onChange={(e) => {
+                        const val = Math.max(petalsCfg.minSize, parseInt(e.target.value, 10) || 18);
+                        updatePetalsConfig({ maxSize: val });
+                      }}
+                      className="w-full text-xs p-1.5 text-gray-800 bg-[#EBEBEB] shadow-[inset_2px_2px_4px_#d1d1d1,inset_-2px_-2px_4px_#ffffff] rounded-lg outline-none font-mono"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* 4. Dirección, Viento, Rotación y Variación Aleatoria */}
+              <div className="p-3 bg-white/75 rounded-2xl border border-gray-200/80 space-y-2.5">
+                <label className="block text-[10px] font-bold text-gray-600 uppercase tracking-wider flex items-center space-x-1">
+                  <Wind className="w-3.5 h-3.5 text-pink-500" />
+                  <span>4. Dirección, Giro y Movimiento</span>
+                </label>
+
+                <div>
+                  <span className="block text-[9px] font-semibold text-gray-500 uppercase mb-1">
+                    Dirección del Viento
+                  </span>
+                  <select
+                    value={petalsCfg.windDirection}
+                    onChange={(e) => updatePetalsConfig({ windDirection: e.target.value as PetalWindDirection })}
+                    className="w-full text-xs p-1.5 rounded-xl bg-[#EBEBEB] shadow-[inset_2px_2px_4px_#d1d1d1,inset_-2px_-2px_4px_#ffffff] text-gray-800 font-medium outline-none"
+                  >
+                    <option value="normal">Brisa Natural Balanceada (Original)</option>
+                    <option value="right">Brisa hacia la Derecha (↘)</option>
+                    <option value="left">Brisa hacia la Izquierda (↙)</option>
+                    <option value="calm">Caída Vertical Serena (↓)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-0.5">
+                    <span className="text-[10px] font-semibold text-gray-600">Oscilación lateral (Vaivén)</span>
+                    <span className="text-[10px] font-mono font-bold text-gray-800">{petalsCfg.swayAmplitude.toFixed(1)}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="3.5"
+                    step="0.1"
+                    value={petalsCfg.swayAmplitude}
+                    onChange={(e) => updatePetalsConfig({ swayAmplitude: parseFloat(e.target.value) })}
+                    className="w-full accent-pink-500 cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-0.5">
+                    <span className="text-[10px] font-semibold text-gray-600">Intensidad de Viento Horizontal</span>
+                    <span className="text-[10px] font-mono font-bold text-gray-800">{petalsCfg.windSpeed.toFixed(1)}x</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="3.5"
+                    step="0.1"
+                    value={petalsCfg.windSpeed}
+                    onChange={(e) => updatePetalsConfig({ windSpeed: parseFloat(e.target.value) })}
+                    className="w-full accent-pink-500 cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-0.5">
+                    <span className="text-[10px] font-semibold text-gray-600">Velocidad de Rotación</span>
+                    <span className="text-[10px] font-mono font-bold text-gray-800">{petalsCfg.rotationSpeed.toFixed(1)}x</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="3.5"
+                    step="0.1"
+                    value={petalsCfg.rotationSpeed}
+                    onChange={(e) => updatePetalsConfig({ rotationSpeed: parseFloat(e.target.value) })}
+                    className="w-full accent-pink-500 cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-0.5">
+                    <span className="text-[10px] font-semibold text-gray-600">Variación Aleatoria</span>
+                    <span className="text-[10px] font-mono font-bold text-gray-800">{Math.round(petalsCfg.randomVariation * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.1"
+                    max="2.0"
+                    step="0.1"
+                    value={petalsCfg.randomVariation}
+                    onChange={(e) => updatePetalsConfig({ randomVariation: parseFloat(e.target.value) })}
+                    className="w-full accent-pink-500 cursor-pointer"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between pt-1">
+                  <span className="text-[10px] font-semibold text-gray-700">Efecto de Giro 3D en Caída</span>
+                  <button
+                    type="button"
+                    onClick={() => updatePetalsConfig({ flip3D: !petalsCfg.flip3D })}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-colors cursor-pointer ${
+                      petalsCfg.flip3D
+                        ? 'bg-pink-500 text-white'
+                        : 'bg-gray-200 text-gray-600'
+                    }`}
+                  >
+                    {petalsCfg.flip3D ? 'Activado' : 'Plano 2D'}
+                  </button>
+                </div>
+              </div>
+
+              {/* 5. Opacidad de Pétalos y Duración / Repetición */}
+              <div className="p-3 bg-white/75 rounded-2xl border border-gray-200/80 space-y-2.5">
+                <label className="block text-[10px] font-bold text-gray-600 uppercase tracking-wider">
+                  5. Opacidad y Duración / Repetición
+                </label>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[9px] font-semibold text-gray-500 uppercase mb-0.5">
+                      Opacidad Mín ({Math.round(petalsCfg.minOpacity * 100)}%)
+                    </label>
+                    <input
+                      type="range"
+                      min="0.1"
+                      max="1"
+                      step="0.05"
+                      value={petalsCfg.minOpacity}
+                      onChange={(e) => {
+                        const val = parseFloat(e.target.value);
+                        updatePetalsConfig({
+                          minOpacity: val,
+                          maxOpacity: Math.max(val, petalsCfg.maxOpacity)
+                        });
+                      }}
+                      className="w-full accent-pink-500 cursor-pointer"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[9px] font-semibold text-gray-500 uppercase mb-0.5">
+                      Opacidad Máx ({Math.round(petalsCfg.maxOpacity * 100)}%)
+                    </label>
+                    <input
+                      type="range"
+                      min="0.1"
+                      max="1"
+                      step="0.05"
+                      value={petalsCfg.maxOpacity}
+                      onChange={(e) => {
+                        const val = parseFloat(e.target.value);
+                        updatePetalsConfig({
+                          maxOpacity: Math.max(petalsCfg.minOpacity, val)
+                        });
+                      }}
+                      className="w-full accent-pink-500 cursor-pointer"
+                    />
+                  </div>
+                </div>
+
+                <div className="pt-1 border-t border-gray-200/60 space-y-2">
+                  <span className="block text-[9px] font-semibold text-gray-500 uppercase">
+                    Modo de Repetición
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => updatePetalsConfig({ repeatMode: 'infinite' })}
+                      className={`py-1.5 px-2 rounded-xl text-[10px] font-semibold border transition-all cursor-pointer ${
+                        petalsCfg.repeatMode === 'infinite'
+                          ? 'bg-[#2D3748] text-white border-[#2D3748]'
+                          : 'bg-[#EBEBEB] text-gray-700 border-transparent hover:bg-white'
+                      }`}
+                    >
+                      ♾️ Infinita / Continua
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updatePetalsConfig({ repeatMode: 'finite' })}
+                      className={`py-1.5 px-2 rounded-xl text-[10px] font-semibold border transition-all cursor-pointer ${
+                        petalsCfg.repeatMode === 'finite'
+                          ? 'bg-[#2D3748] text-white border-[#2D3748]'
+                          : 'bg-[#EBEBEB] text-gray-700 border-transparent hover:bg-white'
+                      }`}
+                    >
+                      ⏱️ Por Tiempo
+                    </button>
+                  </div>
+
+                  {petalsCfg.repeatMode === 'finite' && (
+                    <div>
+                      <div className="flex items-center justify-between mb-0.5">
+                        <span className="text-[10px] font-semibold text-gray-600">Duración de la lluvia</span>
+                        <span className="text-[10px] font-mono font-bold text-gray-800">{petalsCfg.durationSeconds} seg</span>
+                      </div>
+                      <input
+                        type="range"
+                        min="3"
+                        max="120"
+                        step="1"
+                        value={petalsCfg.durationSeconds}
+                        onChange={(e) => updatePetalsConfig({ durationSeconds: parseInt(e.target.value, 10) || 15 })}
+                        className="w-full accent-pink-500 cursor-pointer"
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         <div className="pt-4 border-t border-gray-200/50 space-y-4">
           <div>

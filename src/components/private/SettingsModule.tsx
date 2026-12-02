@@ -56,8 +56,8 @@ const ensureSettingsDefaults = (s: WeddingSettings): WeddingSettings => {
   return {
     ...s,
     hasVirtualInvitation: s.hasVirtualInvitation !== false,
-    ceremonyVenue: s.ceremonyVenue || { name: '', time: '', address: '', googleMapsUrl: '', wazeUrl: '' },
-    receptionVenue: s.receptionVenue || { name: '', time: '', address: '', googleMapsUrl: '', wazeUrl: '' },
+    ceremonyVenue: s.ceremonyVenue || { name: '', time: '', address: '', googleMapsUrl: '', wazeUrl: '', notes: '' },
+    receptionVenue: s.receptionVenue || { name: '', time: '', address: '', googleMapsUrl: '', wazeUrl: '', notes: '' },
     bankDetails: s.bankDetails || { bankName: '', accountHolder: '', clabe: '', accountNumber: '', concept: '' },
   };
 };

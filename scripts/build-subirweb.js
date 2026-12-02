@@ -61,6 +61,12 @@ if (fs.existsSync(path.join(BACKEND_DIR, '.htaccess'))) {
   fs.copyFileSync(path.join(BACKEND_DIR, '.htaccess'), path.join(OUTPUT_DIR, '.htaccess'));
 }
 
+// Copiar snapshots públicos de invitaciones (/published_invitations/) si existen
+const pubInvDir = path.join(BACKEND_DIR, 'published_invitations');
+if (fs.existsSync(pubInvDir)) {
+  copyFolderSync(pubInvDir, path.join(OUTPUT_DIR, 'published_invitations'));
+}
+
 // Crear carpeta uploads/ con protección y permisos
 const uploadsDir = path.join(OUTPUT_DIR, 'uploads');
 if (!fs.existsSync(uploadsDir)) {
@@ -160,8 +166,8 @@ try {
   fs.copyFileSync(path.join(ROOT_DIR, 'SubirWeb.tar.gz'), path.join(DIST_DIR, 'SubirWeb.tar.gz'));
   fs.copyFileSync(path.join(ROOT_DIR, 'SubirWeb.tar.gz'), path.join(ROOT_DIR, 'public', 'SubirWeb.tar.gz'));
 
-  // Paquete ligero de actualización SubirWeb_Actualizacion.tar.gz (~1.8 MB): Excluye base de datos, fotos y assets estáticos no modificados
-  execSync(`tar --exclude="api/database.sqlite" --exclude="uploads" --exclude="assets/weddingcraft" -czf "${path.join(ROOT_DIR, 'SubirWeb_Actualizacion.tar.gz')}" -C "${OUTPUT_DIR}" .`);
+  // REGLA NO NEGOCIABLE: Las actualizaciones NUNCA deben incluir api/data, bases de datos, seed.json, usuarios ni uploads
+  execSync(`tar --exclude="api/data" --exclude="api/data/*" --exclude="*.sqlite*" --exclude="*.db*" --exclude="*.sql" --exclude="*seed.json" --exclude="*system_users.json" --exclude="uploads" --exclude="uploads/*" --exclude="assets/aistudio" --exclude="assets/weddingcraft" -czf "${path.join(ROOT_DIR, 'SubirWeb_Actualizacion.tar.gz')}" -C "${OUTPUT_DIR}" .`);
   fs.copyFileSync(path.join(ROOT_DIR, 'SubirWeb_Actualizacion.tar.gz'), path.join(DIST_DIR, 'SubirWeb_Actualizacion.tar.gz'));
   fs.copyFileSync(path.join(ROOT_DIR, 'SubirWeb_Actualizacion.tar.gz'), path.join(ROOT_DIR, 'public', 'SubirWeb_Actualizacion.tar.gz'));
 
@@ -184,6 +190,12 @@ try {
       if (fs.lstatSync(full).isFile()) {
         fs.copyFileSync(full, path.join(TARGET_DIR, 'assets', a));
       }
+    }
+
+    if (fs.existsSync(path.join(DIST_DIR, 'fonts'))) {
+      copyFolderSync(path.join(DIST_DIR, 'fonts'), path.join(TARGET_DIR, 'fonts'));
+    } else if (fs.existsSync(path.join(ROOT_DIR, 'public', 'fonts'))) {
+      copyFolderSync(path.join(ROOT_DIR, 'public', 'fonts'), path.join(TARGET_DIR, 'fonts'));
     }
 
     execSync(`tar -czf "${path.join(ROOT_DIR, 'public', 'Actualizacion_Reciente.tar.gz')}" -C "${TARGET_DIR}" .`);

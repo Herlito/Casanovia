@@ -3,7 +3,6 @@ import { WeddingDesignDocument } from '../WeddingCraft/types';
 import { useEditorStore } from '../WeddingCraft/store/useEditorStore';
 import { createDefaultWebInvitationDocument, reflowCanvasElements } from '../WeddingCraft/lib/defaultWebTemplate';
 import { RESTORED_MASTER_TEMPLATES } from '../WeddingCraft/data/masterTemplates';
-import { get as idbGet } from 'idb-keyval';
 import { parseDateSafe, formatSpanishDateLong } from '../lib/dateUtils';
 import { normalizeImageUrl } from '../lib/imageUtils';
 import { loadDocumentFonts } from '../WeddingCraft/lib/fontLoader';
@@ -21,27 +20,9 @@ export function registerPublishedDesignInMemory(eventId: string, doc: WeddingDes
   const canonicalSlug = normalizeToCanonicalSlug(eventId);
   const alias = canonicalSlug.replace(/^\d{4}-/, '');
 
-  // Guardar tanto con slug canónico (1128-erikayemar) como alias (erikayemar)
   RUNTIME_PUBLISHED_DESIGNS[canonicalSlug] = doc;
   if (alias && alias !== canonicalSlug) {
     RUNTIME_PUBLISHED_DESIGNS[alias] = doc;
-  }
-
-  if (typeof window !== 'undefined') {
-    try {
-      const stored = localStorage.getItem('casanovia_published_registry');
-      const reg = stored ? JSON.parse(stored) : {};
-      // SOLO guardar metadatos en registry, no documento completo (evita QuotaExceededError)
-      reg[canonicalSlug] = {
-        parentEventId: doc.parentEventId,
-        lastModified: doc.metadata?.lastModified,
-        version: doc.metadata?.version,
-        hasElements: Boolean(doc.pages?.[0]?.elements?.length)
-      };
-      localStorage.setItem('casanovia_published_registry', JSON.stringify(reg));
-    } catch (e) {
-      console.warn('[registerPublishedDesignInMemory] Error updating registry:', e);
-    }
   }
 }
 
@@ -233,6 +214,8 @@ function sanitizeDesignDocument(parsed: any, liveSettings?: SyncFallbackOptions)
   return docCopy;
 }
 
+import { clampFallingPetalsTransform, normalizeFallingPetalsConfig } from '../WeddingCraft/lib/fallingPetalsEngine';
+
 /**
  * Helper to compute the richness/quality score of a design document.
  * A custom design with floral images, photos, customized layouts has higher priority than an auto-generated fallback.
@@ -246,9 +229,17 @@ function getDocumentQualityScore(doc: any): number {
   for (const el of elements) {
     if (el.type === 'image' && (el.content?.src || el.content?.url)) score += 50;
     if (el.type === 'image-frame') score += 50;
+    if (el.type === 'falling-petals') score += 80;
     if (el.type === 'svg-shape') score += 20;
     if (el.style?.fontFamily && el.style.fontFamily !== 'Montserrat' && el.style.fontFamily !== 'Arial' && el.style.fontFamily !== 'sans-serif') score += 20;
     if (el.type === 'interactive-button') score += 10;
+    if (el.animation && (
+      (el.animation.entrance && el.animation.entrance.type && el.animation.entrance.type !== 'none') ||
+      (el.animation.permanent && el.animation.permanent.type && el.animation.permanent.type !== 'none') ||
+      (el.animation.specialEffect && el.animation.specialEffect !== 'none')
+    )) {
+      score += 100;
+    }
   }
   return score;
 }
@@ -261,8 +252,6 @@ function getDocumentQualityScore(doc: any): number {
 export function findSynchronousPublishedDesign(eventId?: string, fallbackData?: SyncFallbackOptions): WeddingDesignDocument | null {
   if (!eventId || typeof window === 'undefined') return null;
 
-  console.log('[findSynchronousPublishedDesign] Searching for:', eventId);
-
   // 1. Check live in-memory editor store first (highest priority if editor is actively open)
   const activeStore = useEditorStore.getState();
   if (activeStore.eventData?.eventId === eventId && activeStore.document?.pages?.[0]?.elements?.length) {
@@ -272,23 +261,24 @@ export function findSynchronousPublishedDesign(eventId?: string, fallbackData?: 
   }
 
   const canonicalSlug = normalizeToCanonicalSlug(eventId);
-  console.log('[findSynchronousPublishedDesign] Canonical slug:', canonicalSlug);
 
-  // 2. Collect all available design candidates and pick the latest by timestamp
-  const candidates: Array<{ doc: any; timestamp: number; source: string }> = [];
+  // 2. Collect all available design candidates and pick the highest quality/newest candidate
+  const candidates: Array<{ doc: any; timestamp: number; score: number; source: string }> = [];
 
   // Candidate A: Explicit publishedDesign passed in fallbackData / active wedding object
   if (fallbackData?.publishedDesign?.pages?.[0]?.elements?.length || fallbackData?.publishedDesign?.elements?.length) {
     const doc = fallbackData.publishedDesign;
     const ts = doc.metadata?.lastModified || (doc.metadata as any)?.publishedAt || 1;
-    candidates.push({ doc, timestamp: ts, source: 'fallbackData.publishedDesign' });
+    const score = getDocumentQualityScore(doc);
+    candidates.push({ doc, timestamp: ts, score, source: 'fallbackData.publishedDesign' });
   }
 
   // Candidate B: RUNTIME_PUBLISHED_DESIGNS in-memory registry
   if (RUNTIME_PUBLISHED_DESIGNS[canonicalSlug]?.pages?.[0]?.elements?.length) {
     const doc = RUNTIME_PUBLISHED_DESIGNS[canonicalSlug];
     const ts = doc.metadata?.lastModified || (doc.metadata as any)?.publishedAt || 1;
-    candidates.push({ doc, timestamp: ts, source: 'RUNTIME_PUBLISHED_DESIGNS' });
+    const score = getDocumentQualityScore(doc);
+    candidates.push({ doc, timestamp: ts, score, source: 'RUNTIME_PUBLISHED_DESIGNS' });
   }
 
   // Candidate C: Static embedded published registry (publishedDesignsData.json)
@@ -296,28 +286,17 @@ export function findSynchronousPublishedDesign(eventId?: string, fallbackData?: 
   if (pubRegistry[canonicalSlug]?.pages?.[0]?.elements?.length) {
     const doc = pubRegistry[canonicalSlug];
     const ts = doc.metadata?.lastModified || (doc.metadata as any)?.publishedAt || 1;
-    candidates.push({ doc, timestamp: ts, source: 'publishedDesignsData.json' });
+    const score = getDocumentQualityScore(doc);
+    candidates.push({ doc, timestamp: ts, score, source: 'publishedDesignsData.json' });
   }
 
-  // Candidate D: localStorage individual keys
-  try {
-    const pubStr = localStorage.getItem(`weddingcraft_published_${canonicalSlug}`) ||
-                   localStorage.getItem(`casanovia_published_design_${canonicalSlug}`);
-    if (pubStr) {
-      const parsed = JSON.parse(pubStr);
-      if (parsed?.pages?.[0]?.elements?.length) {
-        const ts = parsed.metadata?.lastModified || (parsed.metadata as any)?.publishedAt || 1;
-        candidates.push({ doc: parsed, timestamp: ts, source: 'localStorage' });
-      }
-    }
-  } catch (e) {
-    console.error('[findSynchronousPublishedDesign] Error reading localStorage:', e);
-  }
-
-  // Pick the newest candidate if available
+  // Pick candidate with highest score (and timestamp as tie-breaker)
   if (candidates.length > 0) {
-    candidates.sort((a, b) => b.timestamp - a.timestamp);
-    console.log('[findSynchronousPublishedDesign] Found candidates for', canonicalSlug, candidates.map(c => ({ source: c.source, timestamp: c.timestamp })));
+    candidates.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return b.timestamp - a.timestamp;
+    });
+    console.log('[findSynchronousPublishedDesign] Found candidates for', canonicalSlug, candidates.map(c => ({ source: c.source, score: c.score, timestamp: c.timestamp })));
     const best = candidates[0];
     const sanitized = sanitizeDesignDocument(best.doc, fallbackData);
     if (sanitized) return sanitized;
@@ -336,27 +315,19 @@ export function findSynchronousPublishedDesign(eventId?: string, fallbackData?: 
   }
 
   console.warn('[findSynchronousPublishedDesign] Design NOT found for:', eventId, 'canonical:', canonicalSlug);
-  // Return null if no published design exists (DO NOT generate fake/default template)
   return null;
 }
 
 /**
  * Reactive bridge hook connecting the visual WeddingCraft Editor canvas state
- * directly with the Casanovia Guest Web DOM, ensuring 100% visual parity
- * between the visual editor and "Web Invitados".
+ * directly with the Casanovia Guest Web DOM, ensuring 100% visual parity.
  */
 export function useSyncedInvitationDesign(eventId?: string, fallbackData?: SyncFallbackOptions) {
-  const [syncedDoc, setSyncedDoc] = useState<WeddingDesignDocument | null>(() => {
-    return findSynchronousPublishedDesign(eventId, fallbackData);
-  });
-
-  const [hasCustomDesign, setHasCustomDesign] = useState<boolean>(Boolean(syncedDoc));
-  const [isLoading, setIsLoading] = useState<boolean>(() => {
-    // If we resolved a design synchronously on mount, we are not blocking loading
-    return !Boolean(syncedDoc);
-  });
-  const currentDocRef = useRef<WeddingDesignDocument | null>(syncedDoc);
-  const lastAppliedJsonRef = useRef<string>(syncedDoc ? JSON.stringify({ canvas: syncedDoc.canvas, elements: syncedDoc.pages[0]?.elements }) : '');
+  const [syncedDoc, setSyncedDoc] = useState<WeddingDesignDocument | null>(null);
+  const [hasCustomDesign, setHasCustomDesign] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const currentDocRef = useRef<WeddingDesignDocument | null>(null);
+  const lastAppliedJsonRef = useRef<string>('');
 
   useEffect(() => {
     currentDocRef.current = syncedDoc;
@@ -385,17 +356,6 @@ export function useSyncedInvitationDesign(eventId?: string, fallbackData?: SyncF
         return true;
       }
 
-      // Quality score guard: Only block if current doc is published and candidate is an un-published fallback
-      const isCandidatePublished = Boolean((sanitized.metadata as any)?.publishedAt || (candidate.metadata as any)?.publishedAt);
-      const isCurrentPublished = Boolean((currentDocRef.current?.metadata as any)?.publishedAt);
-      if (!forceUpdate && !isCandidatePublished && isCurrentPublished && currentDocRef.current) {
-        const currentScore = getDocumentQualityScore(currentDocRef.current);
-        const candidateScore = getDocumentQualityScore(sanitized);
-        if (currentScore >= 200 && candidateScore < currentScore - 150) {
-          return false;
-        }
-      }
-
       lastAppliedJsonRef.current = candidateJson;
       setSyncedDoc(sanitized);
       currentDocRef.current = sanitized;
@@ -406,110 +366,85 @@ export function useSyncedInvitationDesign(eventId?: string, fallbackData?: SyncF
       return true;
     };
 
-    const loadDesignFromAllSources = async () => {
+    // Apply synchronous candidate immediately for 0ms render
+    const syncDoc = findSynchronousPublishedDesign(eventId, fallbackData);
+    if (syncDoc) {
+      setSyncedDoc(syncDoc);
+      currentDocRef.current = syncDoc;
+      setHasCustomDesign(true);
+      injectGoogleFonts(syncDoc);
+    }
+
+    const loadDesignFromServer = async () => {
       try {
-        // Normalizar al slug canónico único
+        // Strict normalization to canonical slug (e.g. 1212-pamelajesus)
         const canonicalSlug = normalizeToCanonicalSlug(eventId);
 
-        // If we already have a synchronous match, just attempt a fast background update check
-        // 0. Priority: Check if publishedDesign was directly passed in fallbackData from active wedding state
-        if (fallbackData?.publishedDesign?.pages?.[0]?.elements?.length || fallbackData?.publishedDesign?.elements?.length) {
-          if (await safelyApplyDesign(fallbackData.publishedDesign)) {
-            setIsLoading(false);
-            return;
-          }
-        }
+        const staticBase = '';
 
-        // 1. Check IndexedDB FIRST (much larger storage, primary storage now)
+        // 1. Primary source: static published JSON snapshot on server
+        const staticUrl = `${staticBase}/published_invitations/${encodeURIComponent(canonicalSlug)}.json`;
+        let loadedDoc: any = null;
+
         try {
-          const idbPub = await withTimeout(idbGet<WeddingDesignDocument>(`weddingcraft_published_${canonicalSlug}`), 2000) ||
-                         await withTimeout(idbGet<WeddingDesignDocument>(`casanovia_published_design_${canonicalSlug}`), 2000);
-          if (idbPub?.pages?.[0]?.elements?.length) {
-            console.log('[useSyncedInvitationDesign] Found in IndexedDB');
-            if (await safelyApplyDesign(idbPub)) {
-              setIsLoading(false);
-              return;
-            }
+          const res = await withTimeout(fetch(staticUrl), 8000);
+          if (res && res.ok) {
+            const data = await res.json().catch(() => null);
+            loadedDoc = data?.design?.document || data?.design?.document_json || data?.document || data;
           }
         } catch (err) {
-          console.warn('[useSyncedInvitationDesign] IndexedDB error:', err);
+          console.info('[useSyncedInvitationDesign] Static snapshot fetch error, trying API endpoint:', err);
         }
 
-        // 2. Check localStorage as fallback (only metadata now)
-        try {
-          const localPub = localStorage.getItem(`weddingcraft_published_${canonicalSlug}`) ||
-                          localStorage.getItem(`casanovia_published_design_${canonicalSlug}`);
-          if (localPub) {
-            const parsed = JSON.parse(localPub);
-            if (parsed?.pages?.[0]?.elements?.length) {
-              console.log('[useSyncedInvitationDesign] Found in localStorage');
-              if (await safelyApplyDesign(parsed)) {
-                setIsLoading(false);
-                return;
+        // 2. Secondary source: Server API endpoint on casanovia.pe
+        if (!loadedDoc) {
+          try {
+            const apiUrl = `${staticBase}/api/weddingcraft.php?wedding_id=${encodeURIComponent(canonicalSlug)}&published=1`;
+            const apiRes = await withTimeout(fetch(apiUrl), 8000);
+            if (apiRes && apiRes.ok) {
+              const apiData = await apiRes.json().catch(() => null);
+              if (apiData?.success && apiData?.design) {
+                loadedDoc = apiData.design.document || apiData.design.document_json || apiData.design;
               }
             }
+          } catch (apiErr) {
+            console.warn('[useSyncedInvitationDesign] Server API fetch error:', apiErr);
           }
-        } catch (err) {}
+        }
 
-        // 2. Check static embedded published registry (instant bundled memory read) - SOLO con slug canónico
-        const pubRegistry = publishedDesignsData as Record<string, any>;
-        if (pubRegistry[canonicalSlug]) {
-          if (await safelyApplyDesign(pubRegistry[canonicalSlug])) {
+        if (loadedDoc && (loadedDoc.pages?.[0]?.elements?.length || loadedDoc.elements?.length) && isMounted) {
+          const currentScore = getDocumentQualityScore(currentDocRef.current);
+          const loadedScore = getDocumentQualityScore(loadedDoc);
+
+          if (currentDocRef.current && currentScore > loadedScore) {
+            console.log('[useSyncedInvitationDesign] Local design has higher quality score/animations than server snapshot. Keeping local version.', { currentScore, loadedScore });
+            setIsLoading(false);
+            return;
+          }
+
+          console.log('[useSyncedInvitationDesign] Loaded published design strictly from server:', canonicalSlug);
+          if (await safelyApplyDesign(loadedDoc, true)) {
             setIsLoading(false);
             return;
           }
         }
-        const bundledTimestamp = pubRegistry[canonicalSlug]?.metadata?.lastModified || 0;
 
-        // 3. Background non-blocking check: IndexedDB published - SOLO con slug canónico
-        try {
-          const idbPub = (await withTimeout(idbGet<WeddingDesignDocument>(`weddingcraft_published_${canonicalSlug}`), 1000)) ||
-                         (await withTimeout(idbGet<WeddingDesignDocument>(`casanovia_published_design_${canonicalSlug}`), 1000));
-          if (idbPub?.pages?.[0]?.elements?.length) {
-            const idbTimestamp = idbPub?.metadata?.lastModified || 0;
-            if (idbTimestamp >= bundledTimestamp) {
-              if (await safelyApplyDesign(idbPub)) return;
-            }
+        // If no published snapshot found on server
+        if (isMounted) {
+          console.warn('[useSyncedInvitationDesign] No published snapshot found on server for:', canonicalSlug);
+          if (!currentDocRef.current) {
+            setSyncedDoc(null);
+            setHasCustomDesign(false);
           }
-        } catch (idbErr) {}
-
-        // 4. Background non-blocking check: Remote self-hosted backend API (casanovia.pe) - SOLO con slug canónico
-        try {
-          // If we already have a high quality published design loaded synchronously, skip blocking remote network calls
-          if (!currentDocRef.current || getDocumentQualityScore(currentDocRef.current) < 100) {
-            const apiDomain = (typeof window !== 'undefined' && window.location.hostname.includes('casanovia.pe'))
-              ? ''
-              : 'https://www.casanovia.pe';
-
-            const res = await withTimeout(fetch(`${apiDomain}/api/weddingcraft.php?wedding_id=${encodeURIComponent(canonicalSlug)}&published=1`), 1200);
-            if (res && res.ok && isMounted) {
-              const data = await res.json().catch(() => null);
-              const remoteDoc = data?.design?.document || data?.design?.document_json || data?.design || data?.document;
-              if (remoteDoc?.pages?.[0]?.elements?.length || remoteDoc?.elements?.length) {
-                const remoteTimestamp = remoteDoc?.metadata?.lastModified || 0;
-                if (remoteTimestamp >= bundledTimestamp) {
-                  if (await safelyApplyDesign(remoteDoc)) {
-                    try {
-                      localStorage.setItem(`weddingcraft_published_${canonicalSlug}`, JSON.stringify(remoteDoc));
-                    } catch {}
-                  }
-                }
-              }
-            }
-          }
-        } catch (hostErr) {}
-
-        // 6. If no published design was found anywhere, leave syncedDoc as null (do NOT generate default template)
-        if (!currentDocRef.current && isMounted) {
-          setSyncedDoc(null);
-          setHasCustomDesign(false);
         }
+      } catch (serverErr) {
+        console.warn('[useSyncedInvitationDesign] Server snapshot fetch error:', serverErr);
       } finally {
         if (isMounted) setIsLoading(false);
       }
     };
 
-    loadDesignFromAllSources();
+    loadDesignFromServer();
 
     // Listen for instant broadcast events dispatched by the editor on publish or draft save
     const handleBroadcast = (e: Event) => {
@@ -538,7 +473,7 @@ export function useSyncedInvitationDesign(eventId?: string, fallbackData?: SyncF
       window.removeEventListener('weddingcraft_design_updated', handleBroadcast);
       unsubStore();
     };
-  }, [eventId, JSON.stringify(fallbackData?.publishedDesign?.pages?.[0]?.elements?.length || 0)]);
+  }, [eventId]);
 
   return {
     document: syncedDoc,

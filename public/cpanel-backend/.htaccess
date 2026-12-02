@@ -2,7 +2,7 @@
 # Configuración Apache / cPanel / LiteSpeed para Casanovia (casanovia.pe)
 # ==========================================================
 
-DirectoryIndex index.html index.php
+DirectoryIndex index.php index.html
 
 # 1. Asegurar tipos MIME correctos para ES Modules, Estilos y Fuentes
 <IfModule mod_mime.c>
@@ -21,6 +21,10 @@ DirectoryIndex index.html index.php
 <IfModule mod_rewrite.c>
   RewriteEngine On
 
+  # Servir dinámicamente mediante index.php cuando ?boda= (o index.html?boda=) está presente para generar Open Graph / meta tags
+  RewriteCond %{QUERY_STRING} (^|&)(boda|wedding|w|evento)= [NC]
+  RewriteRule ^(index\.html)?$ index.php [QSA,L]
+
   # Si el archivo o directorio existe físicamente, servirlo directamente sin reescribir
   RewriteCond %{REQUEST_FILENAME} -f [OR]
   RewriteCond %{REQUEST_FILENAME} -d
@@ -30,11 +34,33 @@ DirectoryIndex index.html index.php
   RewriteRule ^api/(.*)$ api/$1 [L]
   RewriteRule ^uploads/(.*)$ uploads/$1 [L]
   RewriteRule ^assets/(.*)$ assets/$1 [L]
+  RewriteRule ^published_invitations/(.*)$ published_invitations/$1 [L]
 
-  # Si la ruta no es un archivo ni directorio, redirigir a index.html (Enrutamiento React)
+  # Si la ruta no es un archivo ni directorio, redirigir a index.php (Enrutamiento React + Open Graph)
   RewriteCond %{REQUEST_URI} !\.(css|js|mjs|json|svg|png|jpg|jpeg|gif|webp|woff|woff2|ttf|ico|pdf|zip|php)$ [NC]
-  RewriteRule ^ index.html [QSA,L]
+  RewriteRule ^ index.php [QSA,L]
 </IfModule>
+
+# Límites de tamaño para subidas e invitaciones masivas (Previene error HTTP 413)
+<IfModule mod_php.c>
+  php_value upload_max_filesize 64M
+  php_value post_max_size 64M
+  php_value memory_limit 256M
+  php_value max_execution_time 300
+</IfModule>
+<IfModule mod_php7.c>
+  php_value upload_max_filesize 64M
+  php_value post_max_size 64M
+  php_value memory_limit 256M
+  php_value max_execution_time 300
+</IfModule>
+<IfModule mod_php8.c>
+  php_value upload_max_filesize 64M
+  php_value post_max_size 64M
+  php_value memory_limit 256M
+  php_value max_execution_time 300
+</IfModule>
+LimitRequestBody 67108864
 
 # 3. Compresión GZIP para máxima velocidad de carga
 <IfModule mod_deflate.c>
@@ -43,7 +69,7 @@ DirectoryIndex index.html index.php
 
 # 4. Control de Caché: index.html SIEMPRE fresco, assets con hash cacheados
 <IfModule mod_headers.c>
-  <FilesMatch "^(index\.html|)$">
+  <FilesMatch "^(index\.html|index\.php|)$">
     Header set Cache-Control "no-cache, no-store, must-revalidate, max-age=0"
     Header set Pragma "no-cache"
     Header set Expires "0"

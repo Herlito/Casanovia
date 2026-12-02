@@ -58,7 +58,7 @@ export const RsvpSection: React.FC = () => {
   useEffect(() => {
     if (selectedGuestForGuide) {
       setFullName(selectedGuestForGuide.fullName);
-      setRsvpStatus(selectedGuestForGuide.rsvpStatus || 'confirmed');
+      setRsvpStatus(selectedGuestForGuide.rsvpStatus === 'declined' ? 'declined' : 'confirmed');
       setConfirmedPasses(selectedGuestForGuide.confirmedPasses || selectedGuestForGuide.totalPasses || 1);
       setMaxPassesAvailable(selectedGuestForGuide.totalPasses || 2);
       if (selectedGuestForGuide.dietaryRestrictions) {
@@ -84,6 +84,7 @@ export const RsvpSection: React.FC = () => {
       setSelectedGuestForGuide(matched);
       setMaxPassesAvailable(matched.totalPasses);
       setConfirmedPasses(matched.confirmedPasses || matched.totalPasses);
+      setRsvpStatus(matched.rsvpStatus === 'declined' ? 'declined' : 'confirmed');
     }
   };
 
@@ -101,19 +102,20 @@ export const RsvpSection: React.FC = () => {
     setSubmissionFeedback(null);
 
     const finalDiet = dietaryRestrictions === 'Otro' ? customDietary : dietaryRestrictions;
+    const effectiveRsvpStatus: RsvpStatus = rsvpStatus === 'declined' ? 'declined' : 'confirmed';
 
     try {
       const result = await submitGuestRsvp(fullName, {
         fullName: fullName.trim(),
-        rsvpStatus,
-        confirmedPasses: rsvpStatus === 'confirmed' ? Number(confirmedPasses) : 0,
+        rsvpStatus: effectiveRsvpStatus,
+        confirmedPasses: effectiveRsvpStatus === 'confirmed' ? Number(confirmedPasses) : 0,
         dietaryRestrictions: finalDiet,
         confirmedRehearsalPhotoAttendance: selectedGuestForGuide?.isProtocolParticipant ? Boolean(confirmedRehearsalPhotos) : false,
         congratulationMessage: message,
       });
 
       if (result.success) {
-        if (rsvpStatus === 'confirmed' && result.guest && currentWedding) {
+        if (effectiveRsvpStatus === 'confirmed' && result.guest && currentWedding) {
           try {
             const pass = await getOrCreateDigitalGuestPass(currentWedding, result.guest, []);
             setGeneratedPass(pass);

@@ -1,0 +1,15 @@
+<IfModule mod_headers.c>
+  Header set Access-Control-Allow-Origin "*"
+  Header set Cache-Control "public, max-age=300, must-revalidate"
+  Header set Content-Type "application/json; charset=utf-8"
+</IfModule>
+<FilesMatch "\.json$">
+  <IfModule mod_authz_core.c>
+    Require all granted
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Allow from all
+  </IfModule>
+</FilesMatch>
+Options -Indexes

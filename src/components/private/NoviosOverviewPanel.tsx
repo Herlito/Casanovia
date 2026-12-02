@@ -535,7 +535,7 @@ export const NoviosOverviewPanel: React.FC<NoviosOverviewPanelProps> = ({ onNavi
                 id="btn-admin-download-targz-dash"
                 disabled={downloadTarGzStatus?.loading}
                 onClick={async () => {
-                  await downloadPackage('SubirWeb_Actualizacion.tar.gz', (st) => {
+                  await downloadPackage('Sistema_casanovia_completo.tar.gz', (st) => {
                     setDownloadTarGzStatus(st);
                     if (!st.loading && !st.error) {
                       setTimeout(() => setDownloadTarGzStatus(null), 4000);
@@ -543,7 +543,7 @@ export const NoviosOverviewPanel: React.FC<NoviosOverviewPanelProps> = ({ onNavi
                   });
                 }}
                 className="px-3.5 py-2 bg-[#EBEBEB] shadow-[6px_6px_12px_#d1d1d1,-6px_-6px_12px_#ffffff] hover:shadow-[10px_10px_20px_#c8c8c8,-10px_-10px_20px_#ffffff] active:shadow-[inset_4px_4px_8px_#d1d1d1,inset_-4px_-4px_8px_#ffffff] text-gray-800 hover:text-gray-900 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer border border-gray-300/60 disabled:opacity-75"
-                title="Descargar paquete de actualización SubirWeb_Actualizacion.tar.gz (~2.6 MB verificado)"
+                title="Descargar paquete completo Sistema_casanovia_completo.tar.gz con Audio y Confirmación RSVP"
               >
                 {downloadTarGzStatus?.loading ? (
                   <Loader2 className="w-3.5 h-3.5 text-gray-700 animate-spin" />
@@ -552,7 +552,7 @@ export const NoviosOverviewPanel: React.FC<NoviosOverviewPanelProps> = ({ onNavi
                 )}
                 <span>
                   {downloadTarGzStatus?.loading
-                    ? (downloadTarGzStatus.text || 'Descargando (2.6 MB)...')
+                    ? (downloadTarGzStatus.text || 'Descargando (9.3 MB)...')
                     : downloadTarGzStatus?.text
                     ? downloadTarGzStatus.text
                     : downloadTarGzStatus?.error

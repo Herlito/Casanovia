@@ -2,12 +2,11 @@ import React, { useState, useEffect, useRef } from 'react';
 import { WeddingDesignDocument, CanvasElement } from '../../WeddingCraft/types';
 import { getCanvasBoxShadow } from '../../WeddingCraft/lib/canvasShadowUtils';
 import { DOMElementRenderer } from '../../WeddingCraft/renderers/DOMElementRenderer';
+import { isReceptionLocationElement, resolveReceptionMapsUrl } from '../../WeddingCraft/lib/canvasElementUtils';
 import {
   Sparkles,
-  Edit3,
   Check,
   Link2,
-  Lock,
   AlertCircle,
   X
 } from 'lucide-react';
@@ -17,17 +16,15 @@ import { normalizeImageUrl } from '../../lib/imageUtils';
 import { generateEventSlug } from '../../lib/slugUtils';
 import { normalizeToCanonicalSlug } from '../../hooks/useSyncedInvitationDesign';
 import { loadDocumentFonts } from '../../WeddingCraft/lib/fontLoader';
+import { AmbientEffectsLayer } from '../../WeddingCraft/components/AmbientEffectsLayer';
+import { EnvelopeOpeningCover } from '../../WeddingCraft/components/EnvelopeOpeningCover';
 
 interface SyncedInvitationHeroProps {
   document: WeddingDesignDocument;
-  onOpenEditor?: () => void;
-  showEditTrigger?: boolean;
 }
 
 export const SyncedInvitationHero: React.FC<SyncedInvitationHeroProps> = ({
-  document: doc,
-  onOpenEditor,
-  showEditTrigger = false
+  document: doc
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState<number>(1);
@@ -73,15 +70,14 @@ export const SyncedInvitationHero: React.FC<SyncedInvitationHeroProps> = ({
   const elements = page ? [...page.elements].sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0)) : [];
 
   // CRITICAL: Check if document was already published (has publishedAt timestamp)
-  // This ensures DOMElementRenderer doesn't apply dynamic data bindings to baked values
   const isPublishedDocument = Boolean(doc.metadata?.publishedAt);
 
-  console.log('[SyncedInvitationHero] Rendering design:', {
-    eventId: doc.parentEventId,
-    elementsCount: elements.length,
-    isPublishedDocument,
-    elements: elements.map(el => ({ id: el.id, type: el.type, visible: el.visible }))
-  });
+  // Check if any element or document has ambient effects or envelope cover configured
+  const specialEffect = elements.find(el => el.animation?.specialEffect && el.animation.specialEffect !== 'none')?.animation?.specialEffect;
+  const isAmbientEffect = specialEffect === 'petals' || specialEffect === 'sparkles' || specialEffect === 'particles';
+  const isEnvelopeCover = specialEffect === 'envelope' || specialEffect === 'waxSeal';
+
+
 
   const { openRsvpModal, currentUser, activeWedding, activeWeddingId, setShowAuthModal, settings, weddings } = useWedding();
 
@@ -93,7 +89,21 @@ export const SyncedInvitationHero: React.FC<SyncedInvitationHeroProps> = ({
 
   // Link venueName strictly to receptionVenue (Nombre del Salón / Hacienda de la Sede de la Recepción & Fiesta)
   const curWed = activeWedding || weddings.find(w => w.id === activeWeddingId);
-  const receptionVenue = settings?.receptionVenue || curWed?.settings?.receptionVenue || (activeWedding as any)?.receptionVenue;
+  const receptionVenue = {
+    ...((activeWedding as any)?.receptionVenue || {}),
+    ...(curWed?.settings?.receptionVenue || {}),
+    ...(settings?.receptionVenue || {}),
+    googleMapsUrl:
+      settings?.receptionVenue?.googleMapsUrl?.trim() ||
+      curWed?.settings?.receptionVenue?.googleMapsUrl?.trim() ||
+      (activeWedding as any)?.receptionVenue?.googleMapsUrl?.trim() ||
+      '',
+    wazeUrl:
+      settings?.receptionVenue?.wazeUrl?.trim() ||
+      curWed?.settings?.receptionVenue?.wazeUrl?.trim() ||
+      (activeWedding as any)?.receptionVenue?.wazeUrl?.trim() ||
+      '',
+  };
   const ceremonyVenue = settings?.ceremonyVenue || curWed?.settings?.ceremonyVenue || (activeWedding as any)?.ceremonyVenue;
   const receptionVenueName = receptionVenue?.name?.trim() || '';
   const ceremonyVenueName = ceremonyVenue?.name?.trim() || '';
@@ -145,6 +155,19 @@ export const SyncedInvitationHero: React.FC<SyncedInvitationHeroProps> = ({
     const linkUrl = content.linkUrl || '';
     const buttonText = (content.text || '').toLowerCase();
 
+    // Open Google Maps / Waze URL from "Sede de la Recepción & Fiesta" for Ubicación elements
+    if (isReceptionLocationElement(el)) {
+      const rawFallback = linkUrl && !linkUrl.startsWith('#') ? linkUrl : '';
+      const receptionMapsUrl = resolveReceptionMapsUrl(eventData.receptionVenue, rawFallback);
+      if (receptionMapsUrl) {
+        const opened = window.open(receptionMapsUrl, '_blank', 'noopener,noreferrer');
+        if (!opened) {
+          window.location.assign(receptionMapsUrl);
+        }
+        return;
+      }
+    }
+
     // Open RSVP Full-Screen Modal if button is for RSVP confirmation
     if (
       actionType === 'rsvp' || 
@@ -177,8 +200,31 @@ export const SyncedInvitationHero: React.FC<SyncedInvitationHeroProps> = ({
         setTimeout(() => setCopiedButtonId(null), 2500);
       });
     } else if (linkUrl) {
-      window.open(linkUrl, '_blank', 'noopener,noreferrer');
+      const opened = window.open(linkUrl, '_blank', 'noopener,noreferrer');
+      if (!opened) {
+        window.location.assign(linkUrl);
+      }
     }
+  };
+
+  // Detect standalone "UBICACIÓN" text labels so enclosing button shapes are also clickable
+  const locationTextCenters = elements
+    .filter((el) => el.visible !== false && el.type === 'text' && isReceptionLocationElement(el))
+    .map((el) => ({
+      cx: (el.transform?.x || 0) + (el.transform?.width || 0) / 2,
+      cy: (el.transform?.y || 0) + (el.transform?.height || 0) / 2
+    }));
+
+  const isEnclosingLocationShape = (el: CanvasElement): boolean => {
+    if (el.type !== 'svg-shape' || locationTextCenters.length === 0) return false;
+    const x = el.transform?.x || 0;
+    const y = el.transform?.y || 0;
+    const w = el.transform?.width || 0;
+    const h = el.transform?.height || 0;
+    if (w <= 0 || h <= 0 || w > 620 || h > 160) return false;
+    return locationTextCenters.some(
+      (pt) => pt.cx >= x && pt.cx <= x + w && pt.cy >= y && pt.cy <= y + h
+    );
   };
 
   return (
@@ -186,23 +232,6 @@ export const SyncedInvitationHero: React.FC<SyncedInvitationHeroProps> = ({
       className="relative overflow-hidden pt-0 pb-12 sm:pb-16 transition-colors duration-300"
       style={{ backgroundColor: doc.canvas?.webBackgroundColor || 'transparent' }}
     >
-      {/* Optional Top Floating Customizer Pill for Admin */}
-      {showEditTrigger && onOpenEditor && (
-        <div 
-          className="w-full mx-auto px-4 pt-3 mb-3 flex items-center justify-end"
-          style={{ maxWidth: `${canvasWidth}px` }}
-        >
-          <button
-            id="btn-edit-visual-invitation"
-            onClick={onOpenEditor}
-            className="inline-flex items-center space-x-1.5 px-3.5 py-1.5 rounded-full bg-[#EBEBEB] text-xs font-semibold text-[#2D3748] shadow-[4px_4px_8px_#d1d1d1,-4px_-4px_8px_#ffffff] hover:shadow-[inset_2px_2px_4px_#d1d1d1,inset_-2px_-2px_4px_#ffffff] transition-all cursor-pointer"
-          >
-            <Edit3 className="w-3.5 h-3.5 text-[#D4AF37]" />
-            <span>Personalizar en Editor</span>
-          </button>
-        </div>
-      )}
-
       {/* Main Fluid Canvas Container matching the exact WeddingCraft design width and styling */}
       <div 
         className="w-full mx-auto px-0 sm:px-0 flex justify-center"
@@ -239,6 +268,11 @@ export const SyncedInvitationHero: React.FC<SyncedInvitationHeroProps> = ({
               overflow: 'hidden'
             }}
           >
+            {/* Ambient Special Effects (Petals, Sparkles, Floating Particles) */}
+            {isAmbientEffect && (
+              <AmbientEffectsLayer effect={specialEffect as any} />
+            )}
+
             {elements.map((el) => {
               if (el.visible === false) return null;
               return (
@@ -249,12 +283,23 @@ export const SyncedInvitationHero: React.FC<SyncedInvitationHeroProps> = ({
                   onButtonClick={handleButtonClick}
                   isCopied={copiedButtonId === el.id}
                   isPublishedDocument={isPublishedDocument}
+                  forceReceptionLocationAction={isEnclosingLocationShape(el)}
+                  canvasWidth={canvasWidth}
+                  canvasHeight={canvasHeight}
                 />
               );
             })}
           </div>
         </div>
       </div>
+
+      {/* Envelope Opening Experience (Gala Envelope & Wax Seal) */}
+      {isEnvelopeCover && (
+        <EnvelopeOpeningCover 
+          coupleNames={eventData.coupleNames} 
+          eventDate={formatSpanishDateLong(eventData.eventDate)} 
+        />
+      )}
 
       {/* Floating Copy Link Button strictly visible ONLY to Administrator & Wedding Planner */}
       {isAuthorizedToCopyLink && (
@@ -296,24 +341,6 @@ export const SyncedInvitationHero: React.FC<SyncedInvitationHeroProps> = ({
                 {curWed?.coupleNames || activeWedding?.coupleNames || 'Invitación Web Activa'}
               </span>
             </div>
-          </button>
-        </aside>
-      )}
-
-      {/* Floating discreet admin login button for non-authenticated administrators */}
-      {!currentUser?.isAuthenticated && (
-        <aside 
-          aria-label="Acceso de organizador"
-          className="fixed bottom-4 right-4 z-[9999] opacity-30 hover:opacity-100 transition-opacity duration-300"
-        >
-          <button
-            type="button"
-            id="btn-admin-floating-login"
-            onClick={() => setShowAuthModal(true)}
-            className="w-8 h-8 rounded-full bg-[#EBEBEB] text-gray-500 shadow-[4px_4px_8px_#d1d1d1,-4px_-4px_8px_#ffffff] hover:shadow-[6px_6px_12px_#c8c8c8,-6px_-6px_12px_#ffffff] active:shadow-[inset_2px_2px_4px_#d1d1d1,inset_-2px_-2px_4px_#ffffff] flex items-center justify-center cursor-pointer transition-all border border-white/60"
-            title="Acceso de Administrador / Organizador"
-          >
-            <Lock className="w-3.5 h-3.5 text-gray-600" />
           </button>
         </aside>
       )}

@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
 import { useEditorStore } from '../store/useEditorStore';
-import { Layers, Settings2, Plus, Type, Square, Clock, Link2, Image as ImageIcon, Shapes, X } from 'lucide-react';
+import { Layers, Settings2, Plus, Type, Square, Clock, Link2, Image as ImageIcon, Shapes, X, Flower2 } from 'lucide-react';
 import { LayersPanel } from './LayersPanel';
 import { RightSidebar } from './RightSidebar';
 import { prepareSvgElementContent } from '../lib/svgUtils';
+import { DEFAULT_FALLING_PETALS_CONFIG, clampFallingPetalsTransform } from '../lib/fallingPetalsEngine';
 
 export const MobileNavigation: React.FC = () => {
   const [activePanel, setActivePanel] = useState<'none' | 'layers' | 'properties' | 'add'>('none');
-  const { addElement, selectedElementIds } = useEditorStore();
+  const addElement = useEditorStore((s) => s.addElement);
+  const selectedElementIds = useEditorStore((s) => s.selectedElementIds);
 
   const closePanel = () => setActivePanel('none');
 
@@ -93,6 +95,26 @@ export const MobileNavigation: React.FC = () => {
       },
       transform: { x: 50, y: 50, width: 200, height: 45, rotation: 0, scaleX: 1, scaleY: 1 },
       zIndex: 20,
+      locked: false,
+      visible: true
+    });
+    closePanel();
+  };
+
+  const handleAddFallingPetals = () => {
+    const doc = useEditorStore.getState().document;
+    const canvasW = doc?.canvas?.width || 720;
+    const canvasH = doc?.canvas?.height || 980;
+    addElement({
+      type: 'falling-petals',
+      content: { ...DEFAULT_FALLING_PETALS_CONFIG },
+      style: { opacity: 1 },
+      transform: clampFallingPetalsTransform(
+        { x: 0, y: 0, width: canvasW, height: Math.min(600, canvasH), rotation: 0, scaleX: 1, scaleY: 1 },
+        canvasW,
+        canvasH
+      ),
+      zIndex: (doc?.pages?.[0]?.elements?.length || 0) + 1,
       locked: false,
       visible: true
     });
@@ -253,6 +275,11 @@ export const MobileNavigation: React.FC = () => {
               <button onClick={handleAddButton} className="flex flex-col items-center justify-center p-4 bg-[#EBEBEB] rounded-2xl shadow-[6px_6px_12px_#d1d1d1,-6px_-6px_12px_#ffffff] active:scale-95 transition-transform">
                 <Link2 className="w-8 h-8 text-gray-800 mb-2" />
                 <span className="text-xs font-semibold text-gray-700">Botón</span>
+              </button>
+
+              <button onClick={handleAddFallingPetals} className="flex flex-col items-center justify-center p-4 bg-[#EBEBEB] rounded-2xl shadow-[6px_6px_12px_#d1d1d1,-6px_-6px_12px_#ffffff] active:scale-95 transition-transform">
+                <Flower2 className="w-8 h-8 text-pink-500 mb-2" />
+                <span className="text-xs font-semibold text-gray-700 text-center">Pétalos cayendo</span>
               </button>
             </div>
           )}

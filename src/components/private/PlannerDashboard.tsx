@@ -130,16 +130,6 @@ export const PlannerDashboard: React.FC = () => {
               </span>
               <span className="text-stone-300">{currentUser.username}</span>
             </div>
-            <div className="flex items-center space-x-3 text-stone-400">
-              <button
-                type="button"
-                onClick={() => setViewMode('public')}
-                className="hover:text-[#2D3748] transition-colors flex items-center gap-1 cursor-pointer"
-              >
-                <span>Ver Web Invitados</span>
-                <ExternalLink className="w-3 h-3" />
-              </button>
-            </div>
           </div>
         </div>
 
@@ -380,8 +370,6 @@ export const PlannerDashboard: React.FC = () => {
                     onClick={() => {
                       if (tab.id === 'floorplan') {
                         setShowFloorPlanModal(true);
-                      } else if (tab.id === 'public') {
-                        setViewMode('public');
                       } else {
                         setActiveTab(tab.id as PlannerDashboardTab);
                       }
@@ -425,8 +413,6 @@ export const PlannerDashboard: React.FC = () => {
                     onClick={() => {
                       if (tab.id === 'floorplan') {
                         setShowFloorPlanModal(true);
-                      } else if (tab.id === 'public') {
-                        setViewMode('public');
                       } else {
                         setActiveTab(tab.id as PlannerDashboardTab);
                       }
@@ -442,17 +428,6 @@ export const PlannerDashboard: React.FC = () => {
                   </button>
                 );
               })}
-            </div>
-
-            <div className="pt-4 border-t border-[#F0EAE1] w-full flex flex-col items-center space-y-2">
-              <button
-                type="button"
-                onClick={() => setViewMode('public')}
-                title="Ir a Web de Invitados"
-                className="w-10 h-10 rounded-2xl text-[#7A7268] hover:text-[#2D3748] hover:bg-[#FAF8F5] flex items-center justify-center transition-colors cursor-pointer"
-              >
-                <ExternalLink className="w-4 h-4" />
-              </button>
             </div>
           </aside>
         )}

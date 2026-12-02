@@ -4,6 +4,11 @@
  * Compatible con cPanel / Apache / Nginx / LiteSpeed / PHP 7.4 - 8.4+
  */
 
+@ini_set('upload_max_filesize', '64M');
+@ini_set('post_max_size', '64M');
+@ini_set('memory_limit', '256M');
+@ini_set('max_execution_time', '300');
+
 require_once __DIR__ . '/_auth.php';
 
 cors_headers();
@@ -260,6 +265,34 @@ function seedInitialAdmin(PDO $pdo) {
     }
     if (intval($count['c'] ?? 0) > 0) return;
 
+    // Si ya existe system_users.json con usuarios previos, sincronizarlos a SQLite y respetar sus registros
+    $usersJsonPath = getDataDir() . '/users/system_users.json';
+    if (file_exists($usersJsonPath)) {
+        $existingUsers = @json_decode((string)@file_get_contents($usersJsonPath), true);
+        if (is_array($existingUsers) && count($existingUsers) > 0) {
+            try {
+                $stImport = $pdo->prepare("INSERT OR IGNORE INTO users (id, username, clave, level, role_title, assigned_wedding_ids, created_wedding_ids, is_system_default, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)");
+                foreach ($existingUsers as $eu) {
+                    if (!is_array($eu) || (empty($eu['id']) && empty($eu['username']))) continue;
+                    $stImport->execute([
+                        $eu['id'] ?? uniqid('usr_'),
+                        $eu['username'] ?? '',
+                        $eu['clave'] ?? '',
+                        intval($eu['level'] ?? 2),
+                        $eu['roleTitle'] ?? '',
+                        json_encode($eu['assignedWeddingIds'] ?? []),
+                        json_encode($eu['createdWeddingIds'] ?? []),
+                        !empty($eu['isSystemDefault']) ? 1 : 0,
+                        $eu['createdAt'] ?? date('c'),
+                    ]);
+                }
+                return;
+            } catch (Exception $e) {
+                error_log('Casanovia import system_users.json failed: ' . $e->getMessage());
+            }
+        }
+    }
+
     $username = getenv('CASANOVIA_ADMIN_USERNAME');
     if ($username === false || trim((string)$username) === '') {
         $username = 'Herly Lizarazo';
@@ -329,12 +362,18 @@ function syncFromJsonFilesToSqlite(PDO $pdo) {
     if (is_dir($pubDir)) {
         $files = glob($pubDir . '/*.json');
         if (!empty($files)) {
-            $stmt = $pdo->prepare("INSERT OR IGNORE INTO weddingcraft_designs (id, wedding_id, document_json, is_published) VALUES (?, ?, ?, 1)");
-            foreach ($files as $file) {
-                $wId = basename($file, '.json');
-                $content = @file_get_contents($file);
-                if (!empty($content)) {
-                    $stmt->execute(['pub_' . $wId, $wId, $content]);
+            // Optimización: Solo sincronizar si la tabla está vacía o vía parámetro manual
+            $count = $pdo->query("SELECT COUNT(*) as c FROM weddingcraft_designs")->fetch();
+            if (intval($count['c'] ?? 0) === 0 || !empty($_GET['force_sync'])) {
+                $stmt = $pdo->prepare("INSERT OR IGNORE INTO weddingcraft_designs (id, wedding_id, document_json, is_published) VALUES (?, ?, ?, 1)");
+                foreach ($files as $file) {
+                    $wId = basename($file, '.json');
+                    // No cargar el contenido si el archivo es demasiado grande (> 5MB) para evitar agotar memoria en el sync masivo
+                    if (filesize($file) > 5242880) continue; 
+                    $content = @file_get_contents($file);
+                    if (!empty($content)) {
+                        $stmt->execute(['pub_' . $wId, $wId, $content]);
+                    }
                 }
             }
         }
@@ -390,6 +429,9 @@ function computeEventSlug($data, $dateArg = null) {
         'sofiat' => '0918',
         'valeriasantiago' => '0213',
         'delecapy' => '0110',
+        'jhonanabell' => '1212',
+        'pamelajesus' => '1212',
+        'jesuspamela' => '1212',
     ];
 
     $s = $couple;
@@ -463,12 +505,13 @@ function computeEventSlug($data, $dateArg = null) {
 
 function getBody() {
     $len = isset($_SERVER['CONTENT_LENGTH']) ? (int)$_SERVER['CONTENT_LENGTH'] : 0;
-    if ($len > 8388608) {
+    // Aumentar límite a 128MB para documentos masivos
+    if ($len > 134217728) {
         http_response_code(413);
-        echo json_encode(['success' => false, 'error' => 'Cuerpo de solicitud demasiado grande.'], JSON_UNESCAPED_UNICODE);
+        echo json_encode(['success' => false, 'error' => 'Cuerpo de solicitud demasiado grande (máx 128MB).'], JSON_UNESCAPED_UNICODE);
         exit;
     }
-    $raw = file_get_contents('php://input', false, null, 0, 8388608);
+    $raw = file_get_contents('php://input', false, null, 0, 134217728);
     if ($raw === false || $raw === '') return [];
     $decoded = json_decode($raw, true);
     return is_array($decoded) ? $decoded : [];

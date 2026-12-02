@@ -2,6 +2,7 @@ import { WeddingDesignDocument, CanvasElement } from '../types';
 import { predefinedThemes } from '../themes';
 import { v4 as uuidv4 } from 'uuid';
 import { parseDateSafe, formatSpanishDateLong } from '../../lib/dateUtils';
+import { clampFallingPetalsTransform } from './fallingPetalsEngine';
 
 /**
  * Responsive reflow function that reorganizes elements fluidly across any canvas width.
@@ -15,6 +16,19 @@ export function reflowCanvasElements(
   const centerX = (w: number) => Math.round((newWidth - w) / 2);
 
   const updated = elements.map(el => {
+    if (el.type === 'falling-petals') {
+      const ratio = oldWidth && oldWidth > 0 ? newWidth / oldWidth : 1;
+      const scaledX = Math.round(el.transform.x * ratio);
+      const scaledW = Math.round(el.transform.width * ratio);
+      return {
+        ...el,
+        transform: clampFallingPetalsTransform(
+          { ...el.transform, x: scaledX, width: scaledW },
+          newWidth,
+          Math.max(el.transform.y + el.transform.height, 2000)
+        ),
+      };
+    }
     // 1. Header Tag ("NUESTRA BODA")
     if (el.dataBinding?.field === 'headerTag' || (el.type === 'text' && el.content?.text === 'NUESTRA BODA')) {
       const w = Math.min(newWidth - 40, 360);

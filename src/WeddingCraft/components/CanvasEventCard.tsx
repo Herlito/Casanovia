@@ -6,7 +6,7 @@ export const CanvasEventCard: React.FC<{
   el: CanvasElement;
   commonProps: any;
   theme?: any;
-}> = ({ el, commonProps, theme }) => {
+}> = React.memo(({ el, commonProps, theme }) => {
   const groupRef = useRef<any>(null);
 
   const style = el?.style || {};
@@ -53,6 +53,8 @@ export const CanvasEventCard: React.FC<{
         shadowColor="rgba(0,0,0,0.06)"
         shadowBlur={10}
         shadowOffset={{ x: 0, y: 4 }}
+        shadowForStrokeEnabled={false}
+        perfectDrawEnabled={false}
       />
 
       {/* Header Badge Pill */}
@@ -64,6 +66,7 @@ export const CanvasEventCard: React.FC<{
         fill={accentColor}
         opacity={0.18}
         cornerRadius={Math.max(0, Math.min(11, headerBadgeWidth / 2))}
+        perfectDrawEnabled={false}
       />
       <KonvaText
         x={badgeX}
@@ -75,6 +78,7 @@ export const CanvasEventCard: React.FC<{
         fontStyle="bold"
         fill={accentColor}
         align="center"
+        perfectDrawEnabled={false}
       />
 
       {/* Event Title */}
@@ -133,4 +137,4 @@ export const CanvasEventCard: React.FC<{
       )}
     </Group>
   );
-};
+});

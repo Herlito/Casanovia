@@ -6,14 +6,28 @@ $method = $_SERVER['REQUEST_METHOD'];
 $base = getDataDir();
 
 if ($method === 'GET') {
-    // List system users
+    // Merge users from BOTH SQLite users table and system_users.json without ever dropping anyone
+    $mergedById = [];
+
+    $usersFile = $base . '/users/system_users.json';
+    if (file_exists($usersFile)) {
+        $jsonUsers = json_decode(@file_get_contents($usersFile), true) ?: [];
+        if (is_array($jsonUsers)) {
+            foreach ($jsonUsers as $ju) {
+                if (is_array($ju) && (!empty($ju['id']) || !empty($ju['username']))) {
+                    $key = $ju['id'] ?? $ju['username'];
+                    $mergedById[$key] = $ju;
+                }
+            }
+        }
+    }
+
     $stmt = $pdo->query("SELECT * FROM users ORDER BY level ASC, created_at ASC");
     $rows = $stmt->fetchAll();
-    $users = [];
     foreach ($rows as $r) {
         $assigned = json_decode($r['assigned_wedding_ids'] ?? '[]', true) ?: [];
         $created = json_decode($r['created_wedding_ids'] ?? '[]', true) ?: [];
-        $users[] = [
+        $dbUser = [
             'id' => $r['id'],
             'username' => $r['username'],
             'clave' => $r['clave'],
@@ -24,15 +38,24 @@ if ($method === 'GET') {
             'isSystemDefault' => (bool)$r['is_system_default'],
             'createdAt' => $r['created_at']
         ];
-    }
-
-    if (empty($users)) {
-        $usersFile = $base . '/users/system_users.json';
-        if (file_exists($usersFile)) {
-            $users = json_decode(file_get_contents($usersFile), true) ?: [];
+        $key = $dbUser['id'] ?? $dbUser['username'];
+        if (isset($mergedById[$key])) {
+            $jsonUser = $mergedById[$key];
+            $filteredDb = array_filter($dbUser, function($v) {
+                if (is_array($v)) return count($v) > 0;
+                return $v !== null && $v !== '';
+            });
+            // Preserve non-hash clave from system_users.json if SQLite holds a bootstrap password_hash
+            if (!empty($jsonUser['clave']) && !empty($filteredDb['clave']) && strpos((string)$filteredDb['clave'], '$2y$') === 0 && strpos((string)$jsonUser['clave'], '$2y$') !== 0) {
+                unset($filteredDb['clave']);
+            }
+            $mergedById[$key] = array_merge($jsonUser, $filteredDb);
+        } else {
+            $mergedById[$key] = $dbUser;
         }
     }
 
+    $users = array_values($mergedById);
     sendJson(['success' => true, 'users' => $users]);
 }
 
@@ -78,12 +101,26 @@ if ($method === 'POST') {
 
     if ($action === 'save_users_bulk' || $action === 'sync_users') {
         $users = $body['users'] ?? [];
-        if (is_array($users)) {
+        if (is_array($users) && count($users) > 0) {
             $usersFile = $base . '/users/system_users.json';
-            @file_put_contents($usersFile, json_encode($users, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
+            // Nunca sobrescribir borrando usuarios previos: fusionar siempre por id/username
+            $existingMap = [];
+            if (file_exists($usersFile)) {
+                $existingJson = json_decode(@file_get_contents($usersFile), true) ?: [];
+                if (is_array($existingJson)) {
+                    foreach ($existingJson as $eu) {
+                        if (is_array($eu) && (!empty($eu['id']) || !empty($eu['username']))) {
+                            $existingMap[$eu['id'] ?? $eu['username']] = $eu;
+                        }
+                    }
+                }
+            }
 
             foreach ($users as $u) {
                 $id = $u['id'] ?? uniqid('usr_');
+                $u['id'] = $id;
+                $existingMap[$id] = isset($existingMap[$id]) ? array_merge($existingMap[$id], $u) : $u;
+
                 $username = $u['username'] ?? '';
                 $clave = $u['clave'] ?? '';
                 $level = $u['level'] ?? 2;
@@ -96,13 +133,15 @@ if ($method === 'POST') {
                 $stmt->execute([$id, $username, $clave, $level, $roleTitle, $assigned, $created, $isDefault]);
             }
 
-            sendJson(['success' => true, 'message' => 'Usuarios sincronizados en el hosting.']);
+            @file_put_contents($usersFile, json_encode(array_values($existingMap), JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
+            sendJson(['success' => true, 'message' => 'Usuarios sincronizados preservando registros existentes.']);
         }
     }
 
     if ($action === 'save_user') {
         $user = $body['user'] ?? $body;
         $id = $user['id'] ?? uniqid('usr_');
+        $user['id'] = $id;
         $username = $user['username'] ?? '';
         $clave = $user['clave'] ?? '';
         $level = $user['level'] ?? 2;

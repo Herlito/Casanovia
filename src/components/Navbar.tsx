@@ -172,41 +172,6 @@ export const Navbar: React.FC = () => {
             <div className="flex items-center space-x-2 z-20">
               {currentUser.isAuthenticated && (
                 <div className="bg-[#EFEAE2] p-1 rounded-full flex items-center border border-[#D9CEBF] shadow-inner animate-fadeIn">
-                  {!isLevel4Free ? (
-                    <button
-                      type="button"
-                      id="nav-btn-public-view"
-                      onClick={() => {
-                        if (settings?.hasVirtualInvitation === false) {
-                          showUpgradeNotice(
-                            'Invitación virtual deshabilitada',
-                            'Este evento no tiene habilitada una "Invitación virtual". Para activar el acceso a la Web de Invitados, ve a la pestaña Ajustes del evento y marca la casilla "Invitación virtual".'
-                          );
-                        } else {
-                          setActiveView('public');
-                        }
-                      }}
-                      title="Web Invitados"
-                      className={`flex items-center justify-center p-2 rounded-full transition-all duration-200 cursor-pointer ${
-                        activeView === 'public'
-                          ? 'bg-[#EBEBEB] text-[#2D3748] shadow-[6px_6px_12px_#d1d1d1,-6px_-6px_12px_#ffffff] ring-1 ring-[#d1d1d1]/20'
-                          : 'text-[#6B6358] hover:text-[#2D2A26] hover:bg-[#EBEBEB]/50'
-                      }`}
-                    >
-                      <Globe className="w-4 h-4 text-[#2D3748]" />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      id="nav-btn-public-view-locked"
-                      onClick={() => showUpgradeNotice('Web Invitados', 'El acceso a la "Web Invitados" no está disponible para cuentas de Nivel 4 (Plan Gratuito). Por favor sube de nivel para habilitar la web interactiva para tus invitados.')}
-                      title="Subir de Nivel - Web Invitados no disponible para Nivel 4"
-                      className="flex items-center justify-center p-2 rounded-full transition-all duration-200 cursor-pointer opacity-40 hover:opacity-90 text-amber-700 hover:text-amber-800"
-                    >
-                      <Globe className="w-4 h-4" />
-                    </button>
-                  )}
-
                   <button
                     type="button"
                     id="nav-btn-private-view"
@@ -566,6 +531,34 @@ export const Navbar: React.FC = () => {
                                   </div>
                                   <p className="text-[10px] text-gray-500 truncate font-normal">
                                     Consumo por carpetas, módulos y eventos
+                                  </p>
+                                </div>
+                              </button>
+                            )}
+
+                            {/* Descargar Actualización para casanovia.pe - Solo Administrador */}
+                            {isLevel1Admin && (
+                              <button
+                                type="button"
+                                id="sandwich-btn-download-deploy-package"
+                                onClick={() => {
+                                  setSandwichMenuOpen(false);
+                                  setShowSubirWebModal(true);
+                                }}
+                                className="w-full flex items-center space-x-3 p-2.5 rounded-2xl text-left text-xs font-semibold text-gray-800 bg-[#EBEBEB] hover:shadow-[6px_6px_12px_#d1d1d1,-6px_-6px_12px_#ffffff] active:shadow-[inset_4px_4px_8px_#d1d1d1,inset_-4px_-4px_8px_#ffffff] transition-all group cursor-pointer border-none"
+                              >
+                                <div className="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-700 flex items-center justify-center shrink-0 shadow-[inset_2px_2px_4px_#d1d1d1,inset_-2px_-2px_4px_#ffffff]">
+                                  <Download className="w-4 h-4" />
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                  <div className="font-bold flex items-center justify-between">
+                                    <span className="text-emerald-800">Descargar Actualización</span>
+                                    <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-800">
+                                      .tar.gz
+                                    </span>
+                                  </div>
+                                  <p className="text-[10px] text-gray-500 truncate font-normal">
+                                    Paquete listo para casanovia.pe (17 MB)
                                   </p>
                                 </div>
                               </button>

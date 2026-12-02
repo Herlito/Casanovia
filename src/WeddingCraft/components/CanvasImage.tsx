@@ -1,14 +1,15 @@
 import React, { useEffect, useRef } from 'react';
-import { Group, Image as KonvaImage, Rect, Path } from 'react-konva';
-import useImage from 'use-image';
+import { Group, Image as KonvaImage, Rect } from 'react-konva';
 import { CanvasElement } from '../types';
+import { useEditorImage } from '../lib/imageMemoryManager';
 
 export const CanvasImage: React.FC<{
   el: CanvasElement;
   commonProps: any;
   themePrimaryColor: string;
-}> = ({ el, commonProps, themePrimaryColor }) => {
-  const [img] = useImage(el.content?.src || '', 'anonymous');
+}> = React.memo(({ el, commonProps, themePrimaryColor }) => {
+  const imgSrc = el.content?.src || el.content?.url || el.content?.originalSrc || '';
+  const img = useEditorImage(imgSrc, el.transform?.width, el.transform?.height);
   const groupRef = useRef<any>(null);
   const imgRef = useRef<any>(null);
 
@@ -34,6 +35,14 @@ export const CanvasImage: React.FC<{
       }
     }
   }, [img, el.style.filters, el.transform.width, el.transform.height]);
+
+  useEffect(() => {
+    return () => {
+      try {
+        imgRef.current?.clearCache();
+      } catch (e) {}
+    };
+  }, []);
 
   // Mask clip functions
   const clipFunc = (ctx: any) => {
@@ -89,7 +98,6 @@ export const CanvasImage: React.FC<{
     } else if (el.style.maskId === 'scallop') {
       ctx.beginPath();
       ctx.rect(0, 0, w, h);
-      // Simplify scallop to just a rect for now to avoid complex math in clip
       ctx.closePath();
     } else {
       ctx.rect(0, 0, w, h);
@@ -103,7 +111,7 @@ export const CanvasImage: React.FC<{
       ref={groupRef}
     >
       {/* Fallback bg only while loading */}
-      {!img && <Rect width={el.transform.width} height={el.transform.height} fill="#e5e5e5" />}
+      {!img && <Rect width={el.transform.width} height={el.transform.height} fill="#e5e5e5" perfectDrawEnabled={false} />}
       
       {img && (
         <KonvaImage
@@ -113,8 +121,7 @@ export const CanvasImage: React.FC<{
           height={el.transform.height * (el.style.cropScale || 1)}
           x={el.style.cropX || 0}
           y={el.style.cropY || 0}
-          // Note: Full filters would require Konva.Filters but basic React-Konva needs extra setup for complex filters.
-          // Using opacity as fallback for now
+          perfectDrawEnabled={false}
         />
       )}
 
@@ -125,9 +132,10 @@ export const CanvasImage: React.FC<{
           width={el.transform.width - 20} 
           height={el.transform.height - 20} 
           stroke={themePrimaryColor} 
-          strokeWidth={2} 
+          strokeWidth={2}
+          perfectDrawEnabled={false}
         />
       )}
     </Group>
   );
-};
+});

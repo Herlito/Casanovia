@@ -363,19 +363,7 @@ export const FloorPlanDesignerModal: React.FC<FloorPlanDesignerModalProps> = ({
     isInitialLoadRef.current = true;
 
     const loadPlan = async () => {
-      // 1. Try local storage first for instant render
       let loaded = false;
-      try {
-        const localData = localStorage.getItem(`casanovia_floor_plan_${activeWeddingId}`);
-        if (localData) {
-          const parsed = JSON.parse(localData);
-          if (parsed && isMounted) {
-            applyLoadedData(parsed);
-            loaded = true;
-          }
-        }
-      } catch (e) {}
-
       // 2. Fetch from hosting backend
       try {
         const remotePlan = await fetchFloorPlanFromHosting(activeWeddingId);
@@ -462,7 +450,7 @@ export const FloorPlanDesignerModal: React.FC<FloorPlanDesignerModalProps> = ({
           updatedAt: new Date().toISOString(),
         };
 
-        localStorage.setItem(`casanovia_floor_plan_${activeWeddingId}`, JSON.stringify(planPayload));
+
         await saveFloorPlanToHosting(activeWeddingId, planPayload);
       } catch (err) {
         console.info('[FloorPlan] Auto-save note:', err);
@@ -1522,7 +1510,7 @@ export const FloorPlanDesignerModal: React.FC<FloorPlanDesignerModalProps> = ({
           const parsed = JSON.parse(localData);
           delete parsed.backgroundImageUrl;
           delete parsed.backgroundFileName;
-          localStorage.setItem(localKey, JSON.stringify(parsed));
+
           await saveFloorPlanToHosting(activeWeddingId, parsed);
         }
       } catch (err) {
@@ -1578,7 +1566,7 @@ export const FloorPlanDesignerModal: React.FC<FloorPlanDesignerModalProps> = ({
           canvasBackgroundColor,
           updatedAt: new Date().toISOString(),
         };
-        localStorage.setItem(`casanovia_floor_plan_${activeWeddingId}`, JSON.stringify(planPayload));
+
         await saveFloorPlanToHosting(activeWeddingId, planPayload);
       } catch (err) {
         console.warn('Error sincronizando plano con hosting:', err);
@@ -1617,7 +1605,7 @@ export const FloorPlanDesignerModal: React.FC<FloorPlanDesignerModalProps> = ({
     try {
       isLocalSavingRef.current = true;
       // Save locally
-      localStorage.setItem(`casanovia_floor_plan_${activeWeddingId}`, JSON.stringify(planPayload));
+
 
       // Save in Hosting Backend
       await saveFloorPlanToHosting(activeWeddingId, planPayload);

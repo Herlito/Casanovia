@@ -1,9 +1,9 @@
 import { get as idbGet, set as idbSet } from 'idb-keyval';
 import { TemplateItem, useEditorStore } from '../store/useEditorStore';
-import { RESTORED_MASTER_TEMPLATES } from '../data/masterTemplates';
+import { RESTORED_MASTER_TEMPLATES, isRemovedLegacyTemplate } from '../data/masterTemplates';
 import { WeddingDesignDocument } from '../types';
 import { fetchTemplatesFromHosting, saveTemplateToHosting } from '../../services/hostingStorage';
-import { normalizeCanvasDocument } from './canvasElementUtils';
+import { normalizeCanvasDocument, getUniqueTemplateName } from './canvasElementUtils';
 import { generateDocumentSquareThumbnail } from './templateThumbnail';
 
 export interface RecoveryResult {
@@ -21,8 +21,9 @@ export async function recoverAllWeddingCraftDesigns(): Promise<RecoveryResult> {
   const recoveredMap = new Map<string, TemplateItem>();
   const items: Array<{ name: string; type: 'template' | 'published' | 'draft'; id: string }> = [];
 
-  // 1. Seed with Master Templates
+  // 1. Seed with Master Templates (if any remain)
   RESTORED_MASTER_TEMPLATES.forEach(t => {
+    if (isRemovedLegacyTemplate(t)) return;
     recoveredMap.set(t.id, t);
     items.push({ name: t.name, type: 'template', id: t.id });
   });
@@ -31,7 +32,7 @@ export async function recoverAllWeddingCraftDesigns(): Promise<RecoveryResult> {
   try {
     const idbTemplates = (await idbGet<TemplateItem[]>('wedding_craft_templates')) || [];
     idbTemplates.forEach(t => {
-      if (t && t.id && t.document) {
+      if (t && t.id && t.document && !isRemovedLegacyTemplate(t)) {
         recoveredMap.set(t.id, t);
         if (!items.some(i => i.id === t.id)) {
           items.push({ name: t.name || 'Plantilla Local', type: 'template', id: t.id });
@@ -42,25 +43,7 @@ export async function recoverAllWeddingCraftDesigns(): Promise<RecoveryResult> {
     console.warn('[WeddingCraft Recovery] Error reading IndexedDB templates:', err);
   }
 
-  // 3. Scan LocalStorage for backup templates
-  try {
-    const backupStr = localStorage.getItem('weddingcraft_templates_backup');
-    if (backupStr) {
-      const parsed = JSON.parse(backupStr);
-      if (Array.isArray(parsed)) {
-        parsed.forEach((t: TemplateItem) => {
-          if (t && t.id && t.document) {
-            recoveredMap.set(t.id, t);
-            if (!items.some(i => i.id === t.id)) {
-              items.push({ name: t.name || 'Plantilla Respaldada', type: 'template', id: t.id });
-            }
-          }
-        });
-      }
-    }
-  } catch (err) {
-    console.warn('[WeddingCraft Recovery] Error reading localStorage backup:', err);
-  }
+
 
   // 4. Scan all localStorage keys for published invitations and drafts
   try {
@@ -122,7 +105,7 @@ export async function recoverAllWeddingCraftDesigns(): Promise<RecoveryResult> {
     const remoteTemplates = await fetchTemplatesFromHosting();
     if (remoteTemplates && Array.isArray(remoteTemplates)) {
       remoteTemplates.forEach(t => {
-        if (t && t.id && t.document) {
+        if (t && t.id && t.document && !isRemovedLegacyTemplate(t)) {
           recoveredMap.set(t.id, t);
           if (!items.some(i => i.id === t.id)) {
             items.push({ name: t.name || t.id, type: 'template', id: t.id });
@@ -142,7 +125,6 @@ export async function recoverAllWeddingCraftDesigns(): Promise<RecoveryResult> {
   useEditorStore.getState().loadTemplates(mergedList);
   try {
     await idbSet('wedding_craft_templates', mergedList);
-    localStorage.setItem('weddingcraft_templates_backup', JSON.stringify(mergedList));
   } catch {}
 
   const templatesCount = items.filter(i => i.type === 'template').length;
@@ -161,8 +143,17 @@ export async function recoverAllWeddingCraftDesigns(): Promise<RecoveryResult> {
 /**
  * Exports all WeddingCraft designs to a JSON file.
  */
-export function exportWeddingCraftDesignsJson(): void {
-  const templates = useEditorStore.getState().templates;
+export async function exportWeddingCraftDesignsJson(): Promise<void> {
+  const { resolveTemplateDocument } = await import('./templateStorageLazy');
+  const summaries = useEditorStore.getState().templates;
+  const templates = await Promise.all(
+    summaries.map(async (t) => {
+      if (t.document) return t;
+      const doc = await resolveTemplateDocument(t.id);
+      return doc ? { ...t, document: doc } : t;
+    })
+  );
+
   const exportData = {
     app: 'Casanovia WeddingCraft Studio',
     version: '3.0.0',
@@ -199,6 +190,11 @@ export async function importWeddingCraftDesignsJson(file: File): Promise<{ succe
     const map = new Map<string, TemplateItem>();
     current.forEach(t => map.set(t.id, t));
 
+    const existingNames = [
+      ...current.map(t => t.name),
+      ...RESTORED_MASTER_TEMPLATES.map(t => t.name)
+    ];
+
     const validImported: TemplateItem[] = [];
 
     for (const item of rawImported) {
@@ -211,14 +207,22 @@ export async function importWeddingCraftDesignsJson(file: File): Promise<{ succe
         } catch (e) {}
       }
 
+      const rawName = item.name || 'Plantilla Importada';
+      const uniqueName = getUniqueTemplateName(rawName, existingNames);
+      existingNames.push(uniqueName);
+
+      const cleanId = map.has(String(item.id))
+        ? Date.now().toString() + Math.random().toString(36).substring(2, 6)
+        : String(item.id);
+
       const cleanItem: TemplateItem = {
-        id: String(item.id),
-        name: item.name || 'Plantilla Importada',
+        id: cleanId,
+        name: uniqueName,
         document: normalizedDoc,
         author: item.author || 'Importado',
         thumbnail: thumb,
         createdAt: item.createdAt || Date.now(),
-        updatedAt: item.updatedAt || Date.now()
+        updatedAt: Date.now()
       };
 
       map.set(cleanItem.id, cleanItem);
@@ -242,7 +246,6 @@ export async function importWeddingCraftDesignsJson(file: File): Promise<{ succe
 
     useEditorStore.getState().loadTemplates(merged);
     await idbSet('wedding_craft_templates', merged);
-    localStorage.setItem('weddingcraft_templates_backup', JSON.stringify(merged));
 
     return { success: true, count: validImported.length };
   } catch (err: any) {

@@ -87,7 +87,7 @@ export const useKeyboardShortcuts = () => {
           e.preventDefault();
           const moveAmount = e.shiftKey ? 10 : 1; // Shift to move faster
           
-          state.commitHistory(); // Commit history once before moving
+          state.commitHistory('arrow-nudge'); // Coalesce continuous arrow moves into one logical undo step
 
           selectedIds.forEach(id => {
             const el = state.document.pages[0].elements.find(e => e.id === id);
@@ -98,7 +98,7 @@ export const useKeyboardShortcuts = () => {
               if (e.key === 'ArrowLeft') newTransform.x -= moveAmount;
               if (e.key === 'ArrowRight') newTransform.x += moveAmount;
               
-              state.updateElement(id, { transform: newTransform });
+              state.updateElement(id, { transform: newTransform }, { coalesceKey: 'arrow-nudge' });
             }
           });
         }

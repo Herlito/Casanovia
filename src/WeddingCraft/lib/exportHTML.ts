@@ -1,7 +1,9 @@
 import { WeddingDesignDocument, CanvasElement } from '../types';
 import { getCanvasBoxShadow } from './canvasShadowUtils';
+import { normalizeExternalMapsUrl, resolveReceptionMapsUrl, isReceptionLocationElement } from './canvasElementUtils';
+import { clampFallingPetalsTransform, generateFallingPetalsScript } from './fallingPetalsEngine';
 
-export const exportToHTML = (doc: WeddingDesignDocument) => {
+export const exportToHTML = (doc: WeddingDesignDocument, eventData?: any) => {
   const page = doc.pages[0];
   const w = doc.canvas.width;
   const h = doc.canvas.height;
@@ -35,28 +37,32 @@ export const exportToHTML = (doc: WeddingDesignDocument) => {
   .el {
     position: absolute;
     box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    transform-origin: center center;
+    will-change: transform, opacity;
   }
 
-  /* Animations */
-  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-  @keyframes fadeOut { from { opacity: 1; } to { opacity: 0; } }
-  @keyframes slideUp { from { transform: translateY(50px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
-  @keyframes slideDown { from { transform: translateY(-50px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
-  @keyframes slideLeft { from { transform: translateX(50px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
-  @keyframes slideRight { from { transform: translateX(-50px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
-  @keyframes slideUpOut { from { transform: translateY(0); opacity: 1; } to { transform: translateY(-50px); opacity: 0; } }
-  @keyframes slideDownOut { from { transform: translateY(0); opacity: 1; } to { transform: translateY(50px); opacity: 0; } }
-  @keyframes zoomIn { from { transform: scale(0.5); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-  @keyframes zoomOut { from { transform: scale(1); opacity: 1; } to { transform: scale(0.5); opacity: 0; } }
-  @keyframes bounceIn { 0% { transform: scale(0.3); opacity: 0; } 50% { transform: scale(1.05); opacity: 1; } 70% { transform: scale(0.9); } 100% { transform: scale(1); } }
-  @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.05); } 100% { transform: scale(1); } }
-  @keyframes float { 0% { transform: translateY(0px); } 50% { transform: translateY(-10px); } 100% { transform: translateY(0px); } }
-  @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-  @keyframes shake { 0%, 100% { transform: translateX(0); } 10%, 30%, 50%, 70%, 90% { transform: translateX(-5px); } 20%, 40%, 60%, 80% { transform: translateX(5px); } }
-  @keyframes swing { 20% { transform: rotate3d(0, 0, 1, 15deg); } 40% { transform: rotate3d(0, 0, 1, -10deg); } 60% { transform: rotate3d(0, 0, 1, 5deg); } 80% { transform: rotate3d(0, 0, 1, -5deg); } to { transform: rotate3d(0, 0, 1, 0deg); } }
-  @keyframes heartbeat { 0% { transform: scale(1); } 14% { transform: scale(1.3); } 28% { transform: scale(1); } 42% { transform: scale(1.3); } 70% { transform: scale(1); } }
-  
-  .anim-wrapper { position: absolute; }
+  /* WeddingCraft Animation Keyframes */
+  @keyframes wc-fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes wc-fadeUp { from { opacity: 0; transform: translateY(28px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes wc-fadeDown { from { opacity: 0; transform: translateY(-28px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes wc-fadeLeft { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: translateX(0); } }
+  @keyframes wc-fadeRight { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: translateX(0); } }
+  @keyframes wc-zoomIn { from { opacity: 0; transform: scale(0.88); } to { opacity: 1; transform: scale(1); } }
+  @keyframes wc-zoomOut { from { opacity: 0; transform: scale(1.12); } to { opacity: 1; transform: scale(1); } }
+  @keyframes wc-floating { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+  @keyframes wc-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.03); } }
+  @keyframes wc-sway { 0%, 100% { transform: rotate(0deg); } 25% { transform: rotate(2deg); } 75% { transform: rotate(-2deg); } }
+  @keyframes wc-gentleRotate { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(4deg); } }
+
+  .wc-anim-entrance, .wc-anim-permanent {
+    width: 100%;
+    height: 100%;
+    transform-origin: center center;
+    will-change: transform, opacity;
+  }
+
 
 </style>
 `;
@@ -86,44 +92,52 @@ export const exportToHTML = (doc: WeddingDesignDocument) => {
   sortedElements.forEach((el, index) => {
     if (!el.visible) return;
     
-    const x = el.transform.x;
-    const y = el.transform.y;
-    const width = el.transform.width;
-    const height = el.transform.height;
-    const rot = el.transform.rotation || 0;
+    const effectiveTransform = el.type === 'falling-petals'
+      ? clampFallingPetalsTransform(el.transform, w, h)
+      : el.transform;
+
+    const x = effectiveTransform.x;
+    const y = effectiveTransform.y;
+    const width = effectiveTransform.width;
+    const height = effectiveTransform.height;
+    const rot = el.type === 'falling-petals' ? 0 : (effectiveTransform.rotation || 0);
     
     // Process Animations
-    let animStyles = [];
+    let animStylesEntrance = '';
+    let animStylesPermanent = '';
     let initialOpacity = (el.style && typeof el.style.opacity === 'number') ? el.style.opacity : 1;
 
     if (el.animation) {
-      const anims = [];
       const ent = el.animation.entrance;
       const perm = el.animation.permanent;
       
       let totalDelay = 0;
-      if (ent && ent.type !== 'none') {
-        anims.push(`${ent.type} ${ent.duration}s ${ent.easing} ${ent.delay}s forwards`);
+      if (ent && ent.type && ent.type !== 'none') {
+        animStylesEntrance = `animation: wc-${ent.type} ${ent.duration || 1}s ${ent.easing || 'ease'} ${ent.delay || 0}s ${ent.infinite ? 'infinite' : '1'} both;`;
         if (ent.trigger === 'onLoad') {
-           initialOpacity = 0; // Hide initially for entrance animations
+           initialOpacity = 0;
         }
         totalDelay = (ent.duration || 0) + (ent.delay || 0);
       }
       
-      if (perm && perm.type !== 'none') {
+      if (perm && perm.type && perm.type !== 'none') {
         const pDelay = totalDelay + (perm.delay || 0);
-        anims.push(`${perm.type} ${perm.duration}s ${perm.easing} ${pDelay}s infinite ${perm.direction || 'normal'}`);
-      }
-      
-      if (anims.length > 0) {
-        animStyles.push(`animation: ${anims.join(', ')};`);
+        animStylesPermanent = `animation: wc-${perm.type} ${perm.duration || 4}s ${perm.easing || 'ease-in-out'} ${pDelay}s infinite ${perm.direction || 'normal'};`;
       }
     }
 
-    const wrapperStyle = `left: ${x}px; top: ${y}px; z-index: ${el.zIndex}; ${animStyles.join(' ')} opacity: ${initialOpacity};`;
+    const wrapperStyle = `left: ${x}px; top: ${y}px; z-index: ${el.zIndex}; opacity: ${initialOpacity};`;
     const innerStyle = `width: ${width}px; height: ${height}px; transform: rotate(${rot}deg); transform-origin: top left;`;
     
     let baseStyle = `${innerStyle}`;
+    
+    // Wrap the element with dual wrappers for entrance and permanent animations
+    const elementWrapperHtml = `
+      <div class="wc-anim-entrance" style="width: 100%; height: 100%; ${animStylesEntrance}">
+        <div class="wc-anim-permanent" style="width: 100%; height: 100%; ${animStylesPermanent}">
+          {INNER_HTML}
+        </div>
+      </div>`;
     
     let innerHtml = '';
     if (el.type === 'text') {
@@ -192,32 +206,40 @@ export const exportToHTML = (doc: WeddingDesignDocument) => {
       const btnId = `btn_${el.id}`;
       innerHtml = `<button id="${btnId}" class="el" style="${baseStyle} ${btnStyle.replace(/\n/g, '')}">${el.content.text || 'Botón'}</button>\n`;
       
+      const isReceptionLocationBtn = isReceptionLocationElement(el);
+      const rawFallbackLocationUrl =
+        el.content?.linkUrl && !String(el.content.linkUrl).startsWith('#') ? el.content.linkUrl : '';
+      const resolvedLinkUrl = isReceptionLocationBtn
+        ? resolveReceptionMapsUrl(eventData?.receptionVenue, rawFallbackLocationUrl)
+        : (el.content?.actionType === 'open-url' ? normalizeExternalMapsUrl(el.content?.linkUrl) : (el.content?.linkUrl || ''));
+
       if (el.content.actionType === 'copy-link') {
         scriptContent += `
         document.getElementById('${btnId}').addEventListener('click', function() {
-          navigator.clipboard.writeText('${el.content.linkUrl || ''}').then(() => {
+          navigator.clipboard.writeText(${JSON.stringify(el.content.linkUrl || '')}).then(() => {
             const originalText = this.innerText;
             this.innerText = '¡Copiado!';
             setTimeout(() => this.innerText = originalText, 2000);
           });
         });
         `;
-      } else if (el.content.actionType === 'scroll-to-section') {
+      } else if (!isReceptionLocationBtn && el.content.actionType === 'scroll-to-section') {
         scriptContent += `
         document.getElementById('${btnId}').addEventListener('click', function() {
-          const targetId = '${(el.content.linkUrl || '').replace('#', '')}';
+          const rawLink = ${JSON.stringify(el.content.linkUrl || '')};
+          const targetId = rawLink.replace('#', '');
           const target = document.getElementById(targetId) || window.parent?.document?.getElementById(targetId);
           if (target) {
             target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          } else if ('${el.content.linkUrl || ''}'.startsWith('#')) {
-            window.location.hash = '${el.content.linkUrl || ''}';
+          } else if (rawLink.startsWith('#')) {
+            window.location.hash = rawLink;
           }
         });
         `;
-      } else if (el.content.linkUrl) {
+      } else if (resolvedLinkUrl) {
         scriptContent += `
         document.getElementById('${btnId}').addEventListener('click', function() {
-          const url = '${el.content.linkUrl}';
+          const url = ${JSON.stringify(resolvedLinkUrl)};
           if (url.startsWith('#')) {
             const targetId = url.replace('#', '');
             const target = document.getElementById(targetId) || window.parent?.document?.getElementById(targetId);
@@ -227,7 +249,7 @@ export const exportToHTML = (doc: WeddingDesignDocument) => {
               window.location.hash = url;
             }
           } else {
-            window.open(url, '_blank');
+            window.open(url, '_blank', 'noopener,noreferrer');
           }
         });
         `;
@@ -277,19 +299,23 @@ export const exportToHTML = (doc: WeddingDesignDocument) => {
       const isOval = variant === 'oval' || variant === 'ovalo';
 
       let fill = isLine ? 'transparent' : (el.style.isDefaultStyle ? (doc.theme.palette.primary) : (el.style.fill || '#cccccc'));
-      let strokeWidth = el.style.strokeWidth ?? 0;
+      let strokeWidth = typeof el.style.strokeWidth === 'number' ? el.style.strokeWidth : 0;
       let stroke = el.style.stroke;
 
       if (isLine) {
-        if (!strokeWidth || strokeWidth <= 0) strokeWidth = 2;
+        if (el.style.strokeWidth === undefined || el.style.strokeWidth <= 0) strokeWidth = 2;
         if (!stroke || stroke === 'transparent') {
           stroke = el.style.fill && el.style.fill !== 'transparent' ? el.style.fill : '#2D3748';
         }
       } else if (isCircle || isOval) {
-        if (!strokeWidth || strokeWidth <= 0) strokeWidth = 2;
-        if (!stroke || stroke === 'transparent') {
+        if (el.style.strokeWidth === undefined && el.style.stroke === undefined) {
+          strokeWidth = 2;
           stroke = '#2D3748';
         }
+      }
+
+      if (stroke === 'transparent') {
+        strokeWidth = 0;
       }
 
       const cornerRadius = el.style.borderRadius || 0;
@@ -451,6 +477,15 @@ export const exportToHTML = (doc: WeddingDesignDocument) => {
       </div>
       `;
     }
+    else if (el.type === 'falling-petals') {
+      const canvasId = `petals_canvas_${el.id}`;
+      innerHtml = `
+      <div class="el" style="${baseStyle} overflow: hidden; clip-path: inset(0px); -webkit-clip-path: inset(0px); pointer-events: none; user-select: none;">
+        <canvas id="${canvasId}" width="${width}" height="${height}" style="display: block; width: 100%; height: 100%; pointer-events: none;"></canvas>
+      </div>
+      `;
+      scriptContent += generateFallingPetalsScript(canvasId, el.content);
+    }
     else {
        if (el.content.shapeType === 'rect') { 
          innerHtml = `<div class="el" style="${baseStyle} background-color: ${el.style.fill || '#000'};"></div>\n`;
@@ -458,7 +493,10 @@ export const exportToHTML = (doc: WeddingDesignDocument) => {
     }
     
     // Wrap the element if it has a wrapper style
-    html += `<div class="anim-wrapper" id="wrap_${el.id}" style="${wrapperStyle}">${innerHtml}</div>\n`;
+    const extraWrapStyle = el.type === 'falling-petals'
+      ? `width: ${width}px; height: ${height}px; overflow: hidden; clip-path: inset(0px); -webkit-clip-path: inset(0px); pointer-events: none;`
+      : '';
+    html += `<div class="anim-wrapper" id="wrap_${el.id}" style="position: absolute; ${wrapperStyle} ${extraWrapStyle}">${innerHtml}</div>\n`;
   });
   
   html += `</div>\n`;

@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import fs from 'fs';
 import {defineConfig} from 'vite';
+import {registerProvidersDirectoryDevApi} from './scripts/providersDirectoryDevApi';
 
 export default defineConfig(() => {
   return {
@@ -11,15 +12,158 @@ export default defineConfig(() => {
       tailwindcss(),
       {
         name: 'serve-subirweb-packages',
+        transformIndexHtml(html, ctx) {
+          const origUrl = ctx?.originalUrl || '';
+          if (!origUrl.includes('?')) return html;
+          try {
+            const parsedUrl = new URL(origUrl, 'http://localhost:3000');
+            const bodaParam = (
+              parsedUrl.searchParams.get('boda') ||
+              parsedUrl.searchParams.get('wedding') ||
+              parsedUrl.searchParams.get('w') ||
+              parsedUrl.searchParams.get('evento') ||
+              ''
+            ).trim();
+            if (!bodaParam) return html;
+
+            const normSlugKey = (val: string) =>
+              val
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .toLowerCase()
+                .replace(/\b(y|e|and)\b/gi, '')
+                .replace(/&/g, '')
+                .replace(/[^a-z0-9]/g, '');
+
+            const cleanId = bodaParam.replace(/^(boda-|wedding-)/i, '').replace(/[-_]\d+$/, '');
+            const cleanNoDate = cleanId.replace(/^\d{4}-?/, '');
+            const targetKey = normSlugKey(cleanNoDate || bodaParam);
+            const targetNoHyphen = bodaParam.toLowerCase().replace(/[-_]/g, '');
+
+            const candidateWeddings: any[] = [];
+            const weddingsDir = path.join(process.cwd(), 'public', 'cpanel-backend', 'api', 'data', 'weddings');
+            if (fs.existsSync(weddingsDir)) {
+              for (const f of fs.readdirSync(weddingsDir)) {
+                if (f.endsWith('.json')) {
+                  try {
+                    const parsed = JSON.parse(fs.readFileSync(path.join(weddingsDir, f), 'utf8'));
+                    if (parsed && typeof parsed === 'object') candidateWeddings.push(parsed);
+                  } catch {}
+                }
+              }
+            }
+            const seedPaths = [
+              path.join(process.cwd(), 'public', 'cpanel-backend', 'api', 'data', 'seed.json'),
+              path.join(process.cwd(), 'src', 'data', 'firestoreWeddingsSeed.json'),
+            ];
+            for (const sp of seedPaths) {
+              if (fs.existsSync(sp)) {
+                try {
+                  const raw = JSON.parse(fs.readFileSync(sp, 'utf8'));
+                  if (Array.isArray(raw)) candidateWeddings.push(...raw);
+                  else if (Array.isArray(raw?.weddings)) candidateWeddings.push(...raw.weddings);
+                } catch {}
+              }
+            }
+
+            const matched = candidateWeddings.find((w) => {
+              const id = String(w?.id || '').toLowerCase();
+              const slug = String(w?.slug || '').toLowerCase();
+              const paramLow = bodaParam.toLowerCase();
+              if (id === paramLow || slug === paramLow) return true;
+              if (id.replace(/[-_]/g, '') === targetNoHyphen || slug.replace(/[-_]/g, '') === targetNoHyphen) return true;
+              const name = String(w?.settings?.coupleNames || w?.coupleNames || w?.title || '');
+              const nameKey = normSlugKey(name);
+              return Boolean(targetKey && nameKey && (nameKey === targetKey || nameKey.includes(targetKey)));
+            });
+
+            if (!matched) return html;
+
+            const eventName = String(
+              matched?.settings?.coupleNames || matched?.coupleNames || matched?.title || ''
+            ).trim();
+            if (!eventName) return html;
+
+            const esc = (s: string) =>
+              s
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+
+            const safeTitle = esc(eventName);
+            const safeDesc = esc('Invitación Virtual');
+            const safeUrl = esc(`https://www.casanovia.pe/?boda=${encodeURIComponent(bodaParam)}`);
+
+            return html
+              .replace(/<title\b[^>]*>[\s\S]*?<\/title>/i, () => `<title>${safeTitle}</title>`)
+              .replace(/<meta\b[^>]*\bname=["']description["'][^>]*\/?>/i, () => `<meta name="description" content="${safeDesc}" />`)
+              .replace(/<meta\b[^>]*\bproperty=["']og:title["'][^>]*\/?>/i, () => `<meta property="og:title" content="${safeTitle}" />`)
+              .replace(/<meta\b[^>]*\bproperty=["']og:description["'][^>]*\/?>/i, () => `<meta property="og:description" content="${safeDesc}" />`)
+              .replace(/<meta\b[^>]*\bproperty=["']og:url["'][^>]*\/?>/i, () => `<meta property="og:url" content="${safeUrl}" />`)
+              .replace(/<meta\b[^>]*\bname=["']twitter:title["'][^>]*\/?>/i, () => `<meta name="twitter:title" content="${safeTitle}" />`)
+              .replace(/<meta\b[^>]*\bname=["']twitter:description["'][^>]*\/?>/i, () => `<meta name="twitter:description" content="${safeDesc}" />`)
+              .replace(/<link\b[^>]*\brel=["']canonical["'][^>]*\/?>/i, () => `<link rel="canonical" href="${safeUrl}" />`);
+          } catch {
+            return html;
+          }
+        },
         configureServer(server) {
+          registerProvidersDirectoryDevApi(server);
           server.middlewares.use((req, res, next) => {
-            if (req.method === 'POST' && req.url === '/api/publish-design-to-project') {
+            if (req.url === '/sitemap.xml') {
+              const sitemapPath = path.join(process.cwd(), 'public', 'sitemap.xml');
+              if (fs.existsSync(sitemapPath)) {
+                res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+                res.end(fs.readFileSync(sitemapPath, 'utf8'));
+                return;
+              }
+            }
+            if (req.url === '/robots.txt') {
+              const robotsPath = path.join(process.cwd(), 'public', 'robots.txt');
+              if (fs.existsSync(robotsPath)) {
+                res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+                res.end(fs.readFileSync(robotsPath, 'utf8'));
+                return;
+              }
+            }
+
+            if (req.method === 'POST' && (req.url === '/api/publish-design-to-project' || req.url?.includes('/api/weddingcraft.php'))) {
               let body = '';
               req.on('data', chunk => { body += chunk; });
               req.on('end', () => {
                 try {
-                  const { eventId, document } = JSON.parse(body);
-                  if (eventId && document) {
+                  const parsed = JSON.parse(body);
+                  if (parsed.action === 'save_granular_animation') {
+                    const weddingId = parsed.weddingId || parsed.wedding_id;
+                    const elementId = parsed.elementId;
+                    const animation = parsed.animation;
+                    if (weddingId && elementId) {
+                      const animDir = path.join(process.cwd(), 'public', 'cpanel-backend', 'api', 'data', 'weddingcraft', 'granular_animations');
+                      if (!fs.existsSync(animDir)) {
+                        fs.mkdirSync(animDir, { recursive: true });
+                      }
+                      const animFile = path.join(animDir, `${weddingId}.json`);
+                      let currentAnims: Record<string, any> = {};
+                      if (fs.existsSync(animFile)) {
+                        try { currentAnims = JSON.parse(fs.readFileSync(animFile, 'utf8')); } catch {}
+                      }
+                      if (animation === null || animation === undefined) {
+                        delete currentAnims[elementId];
+                      } else {
+                        currentAnims[elementId] = animation;
+                      }
+                      fs.writeFileSync(animFile, JSON.stringify(currentAnims, null, 2), 'utf8');
+                      res.setHeader('Content-Type', 'application/json');
+                      res.end(JSON.stringify({ success: true, message: 'Granular animation saved successfully on server' }));
+                      return;
+                    }
+                  }
+
+                  const eventId = parsed.eventId || parsed.weddingId || parsed.wedding_id || parsed.document?.parentEventId;
+                  const document = parsed.document || parsed;
+                  if (eventId && document && document.pages) {
                     const cleanEvt = eventId.replace(/^(\d{4}-|boda-|wedding-)/i, '').toLowerCase();
                     const cleanEvtNoSuffix = cleanEvt.replace(/[-_]\d+$/, '');
 
@@ -27,7 +171,7 @@ export default defineConfig(() => {
                     const filePath = path.join(process.cwd(), 'src', 'data', 'publishedDesignsData.json');
                     let currentData: Record<string, any> = {};
                     if (fs.existsSync(filePath)) {
-                      currentData = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+                      try { currentData = JSON.parse(fs.readFileSync(filePath, 'utf8')); } catch {}
                     }
                     currentData[eventId] = document;
                     currentData[cleanEvt] = document;
@@ -36,7 +180,22 @@ export default defineConfig(() => {
                     currentData[`boda-${cleanEvtNoSuffix}`] = document;
                     fs.writeFileSync(filePath, JSON.stringify(currentData, null, 2), 'utf8');
 
-                    // 2. Update firestoreWeddingsSeed.json
+                    // 2. Write physical snapshot to public/published_invitations/{canonicalSlug}.json
+                    const pubInvDir = path.join(process.cwd(), 'public', 'published_invitations');
+                    if (!fs.existsSync(pubInvDir)) {
+                      fs.mkdirSync(pubInvDir, { recursive: true });
+                    }
+                    const snapshotPayload = {
+                      canonicalSlug: eventId,
+                      version: document.metadata?.version || '1.0.0',
+                      publishedAt: new Date().toISOString(),
+                      design: { document }
+                    };
+                    const snapJson = JSON.stringify(snapshotPayload, null, 2);
+                    fs.writeFileSync(path.join(pubInvDir, `${eventId}.json`), snapJson, 'utf8');
+                    fs.writeFileSync(path.join(pubInvDir, `${cleanEvt}.json`), snapJson, 'utf8');
+
+                    // 3. Update firestoreWeddingsSeed.json
                     const seedPath = path.join(process.cwd(), 'src', 'data', 'firestoreWeddingsSeed.json');
                     if (fs.existsSync(seedPath)) {
                       try {
@@ -51,38 +210,16 @@ export default defineConfig(() => {
                       } catch (e) {}
                     }
 
-                    // 3. Update public/cpanel-backend files
+                    // 4. Update public/cpanel-backend files
                     const cpanelDir = path.join(process.cwd(), 'public', 'cpanel-backend', 'api', 'data', 'weddingcraft', 'published');
-                    if (fs.existsSync(cpanelDir)) {
-                      fs.writeFileSync(path.join(cpanelDir, `${eventId}.json`), JSON.stringify(document, null, 2), 'utf8');
-                      fs.writeFileSync(path.join(cpanelDir, `${cleanEvt}.json`), JSON.stringify(document, null, 2), 'utf8');
+                    if (!fs.existsSync(cpanelDir)) {
+                      fs.mkdirSync(cpanelDir, { recursive: true });
                     }
-
-                    // 4. Update wedding record in public/cpanel-backend/api/data/weddings
-                    const weddingsDir = path.join(process.cwd(), 'public', 'cpanel-backend', 'api', 'data', 'weddings');
-                    if (fs.existsSync(weddingsDir)) {
-                      for (const targetName of [`${eventId}.json`, `${cleanEvt}.json`, `${cleanEvtNoSuffix}.json`]) {
-                        const wedPath = path.join(weddingsDir, targetName);
-                        if (fs.existsSync(wedPath)) {
-                          try {
-                            const wedData = JSON.parse(fs.readFileSync(wedPath, 'utf8'));
-                            wedData.weddingCraftDesign = document;
-                            wedData.updatedAt = new Date().toISOString();
-                            fs.writeFileSync(wedPath, JSON.stringify(wedData, null, 2), 'utf8');
-                          } catch (e) {}
-                        }
-                      }
-                    }
-
-                    // 5. Update SubirWeb files if present
-                    const subirDir = path.join(process.cwd(), 'SubirWeb', 'api', 'data', 'weddingcraft', 'published');
-                    if (fs.existsSync(subirDir)) {
-                      fs.writeFileSync(path.join(subirDir, `${eventId}.json`), JSON.stringify(document, null, 2), 'utf8');
-                      fs.writeFileSync(path.join(subirDir, `${cleanEvt}.json`), JSON.stringify(document, null, 2), 'utf8');
-                    }
+                    fs.writeFileSync(path.join(cpanelDir, `${eventId}.json`), JSON.stringify(document, null, 2), 'utf8');
+                    fs.writeFileSync(path.join(cpanelDir, `${cleanEvt}.json`), JSON.stringify(document, null, 2), 'utf8');
 
                     res.setHeader('Content-Type', 'application/json');
-                    res.end(JSON.stringify({ success: true }));
+                    res.end(JSON.stringify({ success: true, id: eventId, canonicalSlug: eventId, message: 'Diseño publicado exitosamente' }));
                     return;
                   }
                 } catch (err) {
@@ -92,6 +229,72 @@ export default defineConfig(() => {
                 res.end(JSON.stringify({ error: 'Invalid payload' }));
               });
               return;
+            }
+
+            if (req.method === 'GET' && req.url?.includes('/api/weddingcraft.php')) {
+              const urlObj = new URL(req.url, 'http://localhost');
+              const action = urlObj.searchParams.get('action');
+              const wid = urlObj.searchParams.get('wedding_id') || urlObj.searchParams.get('weddingId') || urlObj.searchParams.get('slug');
+
+              if (action === 'get_granular_animations' && wid) {
+                const cleanWid = wid.replace(/^(\d{4}-|boda-|wedding-)/i, '').toLowerCase();
+                const animDir = path.join(process.cwd(), 'public', 'cpanel-backend', 'api', 'data', 'weddingcraft', 'granular_animations');
+                const files = [path.join(animDir, `${wid}.json`), path.join(animDir, `${cleanWid}.json`)];
+                let animations: Record<string, any> = {};
+                for (const f of files) {
+                  if (fs.existsSync(f)) {
+                    try {
+                      animations = JSON.parse(fs.readFileSync(f, 'utf8'));
+                      break;
+                    } catch {}
+                  }
+                }
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ success: true, animations }));
+                return;
+              }
+
+              if (wid) {
+                const filePath = path.join(process.cwd(), 'src', 'data', 'publishedDesignsData.json');
+                if (fs.existsSync(filePath)) {
+                  try {
+                    const data = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+                    const cleanWid = wid.replace(/^(\d{4}-|boda-|wedding-)/i, '').toLowerCase();
+                    const doc = data[wid] || data[cleanWid] || data[`boda-${cleanWid}`];
+                    if (doc) {
+                      res.setHeader('Content-Type', 'application/json');
+                      res.end(JSON.stringify({ success: true, design: { document: doc } }));
+                      return;
+                    }
+                  } catch (e) {}
+                }
+              }
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: false, error: 'Diseño no encontrado en dev server' }));
+              return;
+            }
+
+            if (req.url?.includes('/api/auth.php')) {
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: true, users: [] }));
+              return;
+            }
+
+            if (req.url?.includes('/api/weddings.php')) {
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: true, weddings: [] }));
+              return;
+            }
+
+            if (req.url && (req.url.startsWith('/upload/') || req.url.startsWith('/uploads/'))) {
+              const cleanUrl = req.url.split('?')[0].replace(/^\/+/, '');
+              const targetPath = path.join(process.cwd(), 'public', cleanUrl);
+              if (!fs.existsSync(targetPath)) {
+                res.statusCode = 200;
+                res.setHeader('Content-Type', 'image/svg+xml');
+                res.end('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>');
+                return;
+              }
             }
 
             if (req.url && (req.url.includes('/api/digital_passes.php') || req.url.includes('/api/digital_passes'))) {
@@ -279,6 +482,14 @@ export default defineConfig(() => {
     build: {
       chunkSizeWarningLimit: 2000,
       rollupOptions: {
+        onwarn(warning, warn) {
+          // Ignorar advertencias de módulos externos como qrcode y jsqr
+          if (warning.code === 'UNRESOLVED_IMPORT' && 
+              (warning.message.includes('qrcode') || warning.message.includes('jsqr'))) {
+            return;
+          }
+          warn(warning);
+        },
         output: {
           manualChunks(id) {
             if (id.includes('node_modules/xlsx')) {
@@ -292,6 +503,12 @@ export default defineConfig(() => {
             }
             if (id.includes('node_modules/lucide-react')) {
               return 'vendor-icons';
+            }
+            if (id.includes('node_modules/qrcode')) {
+              return 'vendor-qrcode';
+            }
+            if (id.includes('node_modules/jsqr')) {
+              return 'vendor-jsqr';
             }
           }
         }

@@ -1,8 +1,10 @@
-import {StrictMode} from 'react';
+import {StrictMode, Suspense, lazy} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import './index.css';
+
+const ProvidersDirectoryApp = lazy(() => import('./providersDirectory/ProvidersDirectoryApp'));
 
 // Guard against negative radius errors from third-party canvas libraries
 if (typeof window !== 'undefined' && window.CanvasRenderingContext2D) {
@@ -20,10 +22,27 @@ if (typeof window !== 'undefined' && window.CanvasRenderingContext2D) {
   };
 }
 
+const isProvidersDirectoryRoute =
+  typeof window !== 'undefined' &&
+  (window.location.pathname.startsWith('/directorio-proveedores') ||
+    window.location.pathname.startsWith('/proveedor'));
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>
-      <App />
+      {isProvidersDirectoryRoute ? (
+        <Suspense
+          fallback={
+            <div className="min-h-screen bg-[#EBEBEB] flex items-center justify-center text-sm font-semibold text-gray-600">
+              Cargando Directorio de Proveedores CASANOVIA...
+            </div>
+          }
+        >
+          <ProvidersDirectoryApp />
+        </Suspense>
+      ) : (
+        <App />
+      )}
     </ErrorBoundary>
   </StrictMode>,
 );

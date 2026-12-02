@@ -21,15 +21,16 @@ const KNOWN_DATES: Record<string, string> = {
   sofiatu: '0918',
   sofiat: '0918',
   valeriasantiago: '0213',
-  delecapy: '0110',
   jhonanabell: '1212',
+  pamelajesus: '1212',
+  jesuspamela: '1212',
   sofiaalejandro: '0919',
   valentinamateo: '0710',
 };
 
 export function sanitizeEventNameForSlug(name: string): string {
   if (!name) return 'evento';
-  let clean = name
+  let clean = (typeof name === 'string' ? name : String(name))
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '') // remove accents / diacritics
     .toLowerCase()
@@ -161,14 +162,15 @@ export function getCanonicalEventKey(w: any): string {
  */
 export function normalizeToCanonicalSlug(
   eventId?: string | null,
-  wedding?: { id?: string; coupleNames?: string; weddingDate?: string; settings?: { weddingDate?: string; coupleNames?: string } } | null
+  wedding?: any
 ): string {
   if (!eventId) {
     if (wedding?.id && !wedding.id.startsWith('boda-')) {
       return normalizeToCanonicalSlug(wedding.id, wedding);
     }
     if (wedding?.coupleNames) {
-      return generateEventSlug(wedding.coupleNames, wedding.weddingDate || wedding.settings?.weddingDate);
+      const names = Array.isArray(wedding.coupleNames) ? wedding.coupleNames.join(' & ') : wedding.coupleNames;
+      return generateEventSlug(names, wedding.weddingDate || wedding.eventDate || wedding.settings?.weddingDate);
     }
     return '0919-juanjuana';
   }

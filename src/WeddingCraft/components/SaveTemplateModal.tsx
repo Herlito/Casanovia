@@ -1,35 +1,34 @@
 import React, { useState, useEffect } from 'react';
-import { useEditorStore } from '../store/useEditorStore';
-import { Save, Copy, X, Check, FileEdit } from 'lucide-react';
+import { useEditorStore, TemplateItem } from '../store/useEditorStore';
+import { Save, Copy, X, Check, AlertTriangle } from 'lucide-react';
 import { generateDocumentSquareThumbnail } from '../lib/templateThumbnail';
 
 export const SaveTemplateModal: React.FC = () => {
-  const { 
-    isSaveModalOpen, 
-    setSaveModalOpen, 
-    currentTemplateId, 
-    currentTemplateName, 
-    saveTemplate,
-    saveModalInitialMode,
-    document: currentDoc
-  } = useEditorStore();
+  const isSaveModalOpen = useEditorStore((s) => s.isSaveModalOpen);
+  const setSaveModalOpen = useEditorStore((s) => s.setSaveModalOpen);
+  const currentTemplateId = useEditorStore((s) => s.currentTemplateId);
+  const currentTemplateName = useEditorStore((s) => s.currentTemplateName);
+  const saveTemplate = useEditorStore((s) => s.saveTemplate);
+  const saveModalInitialMode = useEditorStore((s) => s.saveModalInitialMode);
+  const templates = useEditorStore((s) => s.templates);
 
   const [mode, setMode] = useState<'prompt' | 'save_as'>('prompt');
   const [templateName, setTemplateName] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [thumbnailUrl, setThumbnailUrl] = useState<string>('');
+  const [overwriteConfirm, setOverwriteConfirm] = useState<TemplateItem | null>(null);
 
   useEffect(() => {
     if (isSaveModalOpen) {
       try {
-        const thumb = generateDocumentSquareThumbnail(currentDoc, 200);
-        setThumbnailUrl(thumb);
+        const thumb = generateDocumentSquareThumbnail(useEditorStore.getState().document, 200);
+        setThumbnailUrl(thumb || '');
       } catch {
         setThumbnailUrl('');
       }
     }
-  }, [isSaveModalOpen, currentDoc]);
+  }, [isSaveModalOpen]);
 
   useEffect(() => {
     if (isSaveModalOpen) {
@@ -45,6 +44,7 @@ export const SaveTemplateModal: React.FC = () => {
       }
       setSuccessMsg(null);
       setIsSaving(false);
+      setOverwriteConfirm(null);
     }
   }, [isSaveModalOpen, currentTemplateName, saveModalInitialMode]);
 
@@ -64,15 +64,37 @@ export const SaveTemplateModal: React.FC = () => {
   };
 
   const handleSaveAs = async () => {
-    if (!templateName.trim()) {
+    const trimmed = templateName.trim();
+    if (!trimmed) {
       alert('Por favor ingresa un nombre para la plantilla');
       return;
     }
+
+    // Check if a template with this exact name already exists
+    const existing = templates.find(
+      t => t.name.trim().toLowerCase() === trimmed.toLowerCase()
+    );
+
+    if (existing && !overwriteConfirm) {
+      // Prompt confirmation before overwriting
+      setOverwriteConfirm(existing);
+      return;
+    }
+
     setIsSaving(true);
-    const res = await saveTemplate(templateName.trim(), false);
+    const isOverwrite = Boolean(overwriteConfirm);
+    const targetId = overwriteConfirm ? overwriteConfirm.id : undefined;
+
+    const res = await saveTemplate(trimmed, isOverwrite, targetId);
     setIsSaving(false);
+    setOverwriteConfirm(null);
+
     if (res.success) {
-      setSuccessMsg(`¡Plantilla "${res.name}" guardada como nueva!`);
+      setSuccessMsg(
+        isOverwrite 
+          ? `¡Plantilla "${res.name}" sobrescrita con éxito!` 
+          : `¡Plantilla "${res.name}" guardada como nueva!`
+      );
       setTimeout(() => {
         setSaveModalOpen(false);
       }, 1200);
@@ -160,7 +182,10 @@ export const SaveTemplateModal: React.FC = () => {
 
                   <button
                     disabled={isSaving}
-                    onClick={() => setMode('save_as')}
+                    onClick={() => {
+                      setMode('save_as');
+                      setOverwriteConfirm(null);
+                    }}
                     className="w-full text-left p-3.5 bg-[#EBEBEB] rounded-2xl shadow-[6px_6px_12px_#d1d1d1,-6px_-6px_12px_#ffffff] hover:shadow-[12px_12px_24px_#c8c8c8,-12px_-12px_24px_#ffffff] active:shadow-[inset_4px_4px_8px_#d1d1d1,inset_-4px_-4px_8px_#ffffff] transition-all flex items-center space-x-3 group"
                   >
                     <div className="p-2 rounded-xl bg-blue-100/50 text-blue-700">
@@ -171,9 +196,47 @@ export const SaveTemplateModal: React.FC = () => {
                         Guardar Como (Nuevo nombre)
                       </p>
                       <p className="text-[10px] text-gray-500">
-                        Crear una copia nueva sin sobrescribir la original
+                        Crear una copia o actualizar una plantilla por su nombre
                       </p>
                     </div>
+                  </button>
+                </div>
+              </div>
+            ) : overwriteConfirm ? (
+              <div className="flex flex-col space-y-4 animate-fade-in">
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-2xl flex items-start space-x-3 text-amber-800">
+                  <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-xs font-bold">¿Sobrescribir plantilla existente?</p>
+                    <p className="text-[11px] text-amber-700 mt-0.5">
+                      Ya existe una plantilla guardada llamada <span className="font-bold">"{overwriteConfirm.name}"</span>. Si continúas, se reemplazará su diseño con el estado actual.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center space-x-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setOverwriteConfirm(null)}
+                    className="flex-1 py-2.5 rounded-2xl bg-[#EBEBEB] text-gray-700 text-xs font-bold shadow-[6px_6px_12px_#d1d1d1,-6px_-6px_12px_#ffffff] active:shadow-[inset_4px_4px_8px_#d1d1d1,inset_-4px_-4px_8px_#ffffff] transition-all"
+                  >
+                    Cancelar / Cambiar Nombre
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={handleSaveAs}
+                    className="flex-1 py-2.5 rounded-2xl bg-[#EBEBEB] text-amber-700 hover:text-amber-800 text-xs font-bold shadow-[6px_6px_12px_#d1d1d1,-6px_-6px_12px_#ffffff] hover:shadow-[12px_12px_24px_#c8c8c8,-12px_-12px_24px_#ffffff] active:shadow-[inset_4px_4px_8px_#d1d1d1,inset_-4px_-4px_8px_#ffffff] transition-all flex items-center justify-center space-x-2"
+                  >
+                    {isSaving ? (
+                      <span>Sobrescribiendo...</span>
+                    ) : (
+                      <>
+                        <Save className="w-4 h-4 text-amber-600" />
+                        <span>Sí, Sobrescribir</span>
+                      </>
+                    )}
                   </button>
                 </div>
               </div>
@@ -181,7 +244,10 @@ export const SaveTemplateModal: React.FC = () => {
               <div className="flex flex-col space-y-4">
                 {currentTemplateId && (
                   <button
-                    onClick={() => setMode('prompt')}
+                    onClick={() => {
+                      setMode('prompt');
+                      setOverwriteConfirm(null);
+                    }}
                     className="text-xs text-gray-500 hover:text-gray-800 flex items-center space-x-1"
                   >
                     <span>&larr; Volver a opciones</span>
@@ -195,7 +261,10 @@ export const SaveTemplateModal: React.FC = () => {
                   <input
                     type="text"
                     value={templateName}
-                    onChange={(e) => setTemplateName(e.target.value)}
+                    onChange={(e) => {
+                      setTemplateName(e.target.value);
+                      if (overwriteConfirm) setOverwriteConfirm(null);
+                    }}
                     placeholder="Ej. Boda Minimalista Oro"
                     className="w-full bg-[#EBEBEB] text-gray-800 text-sm px-4 py-2.5 rounded-2xl shadow-[inset_5px_5px_10px_#d1d1d1,inset_-5px_-5px_10px_#ffffff] focus:shadow-[inset_6px_6px_12px_#c8c8c8,inset_-6px_-6px_12px_#ffffff] outline-none transition-all"
                     autoFocus

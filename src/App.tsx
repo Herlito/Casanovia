@@ -6,6 +6,7 @@ import { HeroCountdown } from './components/public/HeroCountdown';
 import { WeddingThemeWrapper } from './components/public/WeddingThemeWrapper';
 import { CasanoviaHomeLanding } from './components/public/CasanoviaHomeLanding';
 import { NoviasLandingPage } from './components/public/NoviasLandingPage';
+import { BodasLandingPage } from './components/public/BodasLandingPage';
 import { CasanoviaLoadingScreen } from './components/CasanoviaLoadingScreen';
 
 import { UpgradeNoticeModal } from './components/modals/UpgradeNoticeModal';
@@ -32,6 +33,7 @@ const MainLayout: React.FC = () => {
     isFirebaseLoading, 
     isPublicHomeLanding,
     isNoviasLanding,
+    isBodasLanding,
     isAppLoading,
     currentUser,
     showUploadedImagesModal,
@@ -50,8 +52,13 @@ const MainLayout: React.FC = () => {
   } = useWedding();
 
   useEffect(() => {
+    if (isNoviasLanding || isBodasLanding) return;
+    if (!isPublicHomeLanding && settings?.coupleNames && settings.coupleNames.trim()) {
+      document.title = settings.coupleNames.trim();
+      return;
+    }
     document.title = 'Casanovia';
-  }, [settings?.coupleNames]);
+  }, [isNoviasLanding, isBodasLanding, isPublicHomeLanding, settings?.coupleNames]);
 
   const scrollToTop = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -127,13 +134,18 @@ const MainLayout: React.FC = () => {
   ]);
 
   return (
-        <div data-theme={appTheme} className={`min-h-screen flex flex-col ${isPublicHomeLanding || isNoviasLanding ? "bg-[#EBEBEB] flex-1" : "bg-[#EBEBEB]"} text-[#2D2A26] font-sans antialiased selection:bg-[#EBEBEB] shadow-[6px_6px_12px_#d1d1d1,-6px_-6px_12px_#ffffff] text-[#2D3748]/20 selection:text-[#2D3748]`}>
+        <div data-theme={appTheme} className={`min-h-screen flex flex-col ${isPublicHomeLanding || isNoviasLanding || isBodasLanding ? "bg-[#EBEBEB] flex-1" : "bg-[#EBEBEB]"} text-[#2D2A26] font-sans antialiased selection:bg-[#EBEBEB] shadow-[6px_6px_12px_#d1d1d1,-6px_-6px_12px_#ffffff] text-[#2D3748]/20 selection:text-[#2D3748]`}>
       
-      {/* Top Fixed Navigation & View Toggle - Omitido en home landing y en la landing /novias */}
-      {!isPublicHomeLanding && !isNoviasLanding && <Navbar />}
+      {/* Top Fixed Navigation & View Toggle - Omitido en home landing y en las landing pages comerciales */}
+      {!isPublicHomeLanding && !isNoviasLanding && !isBodasLanding && <Navbar />}
 
       {/* Conditional View Rendering */}
-      {isNoviasLanding ? (
+      {isBodasLanding ? (
+        /* Landing Comercial para Bodas (/bodas) */
+        <main className="flex-1 animate-fadeIn">
+          <BodasLandingPage />
+        </main>
+      ) : isNoviasLanding ? (
         /* Landing Comercial Pública para Novias & Novios (/novias) */
         <main className="flex-1 animate-fadeIn">
           <NoviasLandingPage />

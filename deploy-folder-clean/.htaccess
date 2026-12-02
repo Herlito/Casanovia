@@ -1,0 +1,43 @@
+DirectoryIndex index.php index.html
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+  RewriteCond %{QUERY_STRING} (^|&)(boda|wedding|w|evento)= [NC]
+  RewriteRule ^(index\.html)?$ index.php [QSA,L]
+  RewriteRule ^index\.php$ - [L]
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule . /index.php [QSA,L]
+</IfModule>
+
+# Seguridad adicional
+# Los .json públicos de /published_invitations/ deben ser accesibles;
+# la protección de datos sigue en api/data/.htaccess
+<FilesMatch "\.(sql|sqlite)$">
+  Order allow,deny
+  Deny from all
+</FilesMatch>
+
+# Headers de seguridad
+<IfModule mod_headers.c>
+  Header set X-Content-Type-Options "nosniff"
+  Header set X-Frame-Options "SAMEORIGIN"
+  Header set X-XSS-Protection "1; mode=block"
+</IfModule>
+
+# Aumentar límites de subida para todos los tipos de PHP
+<IfModule mod_php7.c>
+  php_value upload_max_filesize 128M
+  php_value post_max_size 128M
+  php_value memory_limit 512M
+  php_value max_execution_time 300
+  php_value max_input_time 300
+</IfModule>
+<IfModule mod_php.c>
+  php_value upload_max_filesize 128M
+  php_value post_max_size 128M
+  php_value memory_limit 512M
+  php_value max_execution_time 300
+  php_value max_input_time 300
+</IfModule>

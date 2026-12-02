@@ -1,5 +1,29 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: 'Montserrat';
+  src: url('/fonts/Montserrat-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Montserrat';
+  src: url('/fonts/Montserrat-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Abel';
+  src: url('/fonts/Abel-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 @layer base {
   html,
   body {
@@ -516,3 +540,175 @@ body[data-theme="minimalist"],
 [data-theme="minimalist"] svg {
   color: inherit;
 }
+
+/* ==========================================================================
+   WEDDINGCRAFT DESIGN: CASANOVIA STUDIO (ISOLATED FROM GLOBAL THEME OVERRIDES)
+   ========================================================================== */
+.wc-editor-root[data-wc-theme="casanovia-studio"] {
+  background-color: #F3F5F8 !important;
+  color: #1E293B !important;
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+/* Neutralize global neumorphic/minimalist overrides ONLY inside WeddingCraft */
+.wc-editor-root[data-wc-theme="casanovia-studio"] .bg-white {
+  background-color: #FFFFFF !important;
+}
+
+.wc-editor-root[data-wc-theme="casanovia-studio"] .bg-gray-50 {
+  background-color: #F8FAFC !important;
+}
+
+.wc-editor-root[data-wc-theme="casanovia-studio"] .bg-gray-100 {
+  background-color: #F1F5F9 !important;
+  box-shadow: none !important;
+}
+
+.wc-editor-root[data-wc-theme="casanovia-studio"] .border,
+.wc-editor-root[data-wc-theme="casanovia-studio"] .border-slate-200,
+.wc-editor-root[data-wc-theme="casanovia-studio"] .border-gray-200,
+.wc-editor-root[data-wc-theme="casanovia-studio"] .border-gray-300 {
+  border-color: #E2E8F0 !important;
+}
+
+.wc-editor-root[data-wc-theme="casanovia-studio"] .border-\[\#6A2534\] {
+  border-color: #6A2534 !important;
+}
+
+.wc-editor-root[data-wc-theme="casanovia-studio"] .shadow-2xl,
+.wc-editor-root[data-wc-theme="casanovia-studio"] .shadow-xl,
+.wc-editor-root[data-wc-theme="casanovia-studio"] .shadow-lg,
+.wc-editor-root[data-wc-theme="casanovia-studio"] .shadow-md,
+.wc-editor-root[data-wc-theme="casanovia-studio"] .shadow {
+  box-shadow: 0 4px 16px -2px rgba(15, 23, 42, 0.12) !important;
+}
+
+.wc-editor-root[data-wc-theme="casanovia-studio"] .wc-surface {
+  background-color: #FFFFFF !important;
+  border-color: #E2E8F0 !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04) !important;
+}
+
+.wc-editor-root[data-wc-theme="casanovia-studio"] .wc-surface-muted {
+  background-color: #F8FAFC !important;
+  border-color: #E2E8F0 !important;
+  box-shadow: none !important;
+}
+
+.wc-editor-root[data-wc-theme="casanovia-studio"] .wc-cta-primary {
+  background-color: #6A2534 !important;
+  color: #FFFFFF !important;
+  border-color: #6A2534 !important;
+  box-shadow: 0 1px 2px rgba(106, 37, 52, 0.2) !important;
+}
+
+.wc-editor-root[data-wc-theme="casanovia-studio"] .wc-cta-primary:hover {
+  background-color: #551C28 !important;
+}
+
+.wc-editor-root[data-wc-theme="casanovia-studio"] .wc-cta-primary svg {
+  color: #FFFFFF !important;
+}
+
+.wc-editor-root[data-wc-theme="casanovia-studio"] button svg,
+.wc-editor-root[data-wc-theme="casanovia-studio"] .cursor-pointer svg {
+  color: currentColor !important;
+}
+
+.wc-editor-root[data-wc-theme="casanovia-studio"] .wc-tab-active {
+  background-color: #FFFFFF !important;
+  color: #1E293B !important;
+  border-color: #CBD5E1 !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06) !important;
+}
+
+.wc-editor-root[data-wc-theme="casanovia-studio"] .wc-rail-active {
+  background-color: #F5EFF1 !important;
+  color: #6A2534 !important;
+  border-color: #E5CED4 !important;
+  box-shadow: none !important;
+}
+
+.wc-editor-root[data-wc-theme="casanovia-studio"] .wc-rail-active svg {
+  color: #6A2534 !important;
+}
+
+.wc-editor-root[data-wc-theme="casanovia-studio"] input[type="color"] {
+  background-color: transparent !important;
+  box-shadow: none !important;
+  border: 1px solid #CBD5E1 !important;
+  padding: 0 !important;
+}
+
+.wc-editor-root[data-wc-theme="casanovia-studio"] input[type="range"] {
+  background-color: transparent !important;
+  box-shadow: none !important;
+  border: none !important;
+}
+
+.wc-editor-root[data-wc-theme="casanovia-studio"] input:not([type="color"]):not([type="range"]):not([type="checkbox"]),
+.wc-editor-root[data-wc-theme="casanovia-studio"] select,
+.wc-editor-root[data-wc-theme="casanovia-studio"] textarea:not(.wc-inline-text-editor) {
+  background-color: #F8FAFC !important;
+  border: 1px solid #E2E8F0 !important;
+  box-shadow: none !important;
+  color: #0F172A !important;
+}
+
+.wc-editor-root[data-wc-theme="casanovia-studio"] input:not([type="color"]):not([type="range"]):not([type="checkbox"]):focus,
+.wc-editor-root[data-wc-theme="casanovia-studio"] select:focus,
+.wc-editor-root[data-wc-theme="casanovia-studio"] textarea:not(.wc-inline-text-editor):focus {
+  background-color: #FFFFFF !important;
+  border-color: #6A2534 !important;
+  box-shadow: 0 0 0 2px rgba(106, 37, 52, 0.12) !important;
+}
+
+.wc-editor-root[data-wc-theme="casanovia-studio"] textarea.wc-inline-text-editor {
+  background-color: rgba(255, 255, 255, 0.16) !important;
+  border: 1.5px dashed #6A2534 !important;
+  box-shadow: 0 0 0 2px rgba(106, 37, 52, 0.12) !important;
+  border-radius: 4px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+.wc-editor-root[data-wc-theme="casanovia-studio"] .wc-properties .bg-\[\#EBEBEB\],
+.wc-editor-root[data-wc-theme="casanovia-studio"] .wc-layers .bg-\[\#EBEBEB\],
+.wc-editor-root[data-wc-theme="casanovia-studio"] .wc-animations .bg-\[\#EBEBEB\],
+.wc-editor-root[data-wc-theme="casanovia-studio"] .wc-templates .bg-\[\#EBEBEB\] {
+  background-color: #F8FAFC !important;
+  box-shadow: none !important;
+  border-color: #E2E8F0 !important;
+}
+
+.wc-editor-root[data-wc-theme="casanovia-studio"] .wc-properties,
+.wc-editor-root[data-wc-theme="casanovia-studio"] .wc-layers,
+.wc-editor-root[data-wc-theme="casanovia-studio"] .wc-animations,
+.wc-editor-root[data-wc-theme="casanovia-studio"] .wc-templates {
+  background-color: #FFFFFF !important;
+  box-shadow: none !important;
+}
+
+.wc-editor-root[data-wc-theme="casanovia-studio"] .wc-studio-desk {
+  background-image: radial-gradient(rgba(100, 116, 139, 0.16) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.wc-editor-root[data-wc-theme="casanovia-studio"] ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.wc-editor-root[data-wc-theme="casanovia-studio"] ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.wc-editor-root[data-wc-theme="casanovia-studio"] ::-webkit-scrollbar-thumb {
+  background: #CBD5E1;
+  border-radius: 9999px;
+}
+
+.wc-editor-root[data-wc-theme="casanovia-studio"] ::-webkit-scrollbar-thumb:hover {
+  background: #94A3B8;
+}
+

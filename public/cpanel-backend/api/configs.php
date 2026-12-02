@@ -13,12 +13,12 @@ if ($method === 'GET') {
     $key = $_GET['key'] ?? null;
     if ($key) {
         // 1. Buscar en SQLite
-        $stmt = $pdo->prepare("SELECT * FROM system_configs WHERE config_key = ? LIMIT 1");
+        $stmt = $pdo->prepare("SELECT * FROM system_config WHERE key = ? LIMIT 1");
         try {
             $stmt->execute([$key]);
             $row = $stmt->fetch();
-            if ($row && !empty($row['config_value_json'])) {
-                $parsed = json_decode($row['config_value_json'], true);
+            if ($row && !empty($row['value'])) {
+                $parsed = json_decode($row['value'], true);
                 sendJson(['success' => true, 'key' => $key, 'data' => $parsed]);
             }
         } catch (Exception $e) {}
@@ -45,10 +45,10 @@ if ($method === 'GET') {
             }
         }
 
-        sendJson(['success' => false, 'error' => 'Configuración no encontrada.'], 404);
+        sendJson(['success' => false, 'error' => 'Configuración no encontrada.'], 200);
     }
 
-    sendJson(['success' => false, 'error' => 'Parámetro key requerido.'], 400);
+    sendJson(['success' => false, 'error' => 'Parámetro key requerido.'], 200);
 }
 
 if ($method === 'POST') {
@@ -64,7 +64,7 @@ if ($method === 'POST') {
 
     // 1. Guardar en SQLite si la tabla existe
     try {
-        $stmt = $pdo->prepare("INSERT OR REPLACE INTO system_configs (config_key, config_value_json, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)");
+        $stmt = $pdo->prepare("INSERT OR REPLACE INTO system_config (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)");
         $stmt->execute([$key, $jsonStr]);
     } catch (Exception $e) {
         // Fallback silencioso

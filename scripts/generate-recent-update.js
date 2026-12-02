@@ -25,22 +25,30 @@ for (const a of assets) {
   }
 }
 
+// Copy fonts if present
+const fontsDir = path.join(DIST_DIR, 'fonts');
+if (fs.existsSync(fontsDir)) {
+  const targetFonts = path.join(TARGET_DIR, 'fonts');
+  if (!fs.existsSync(targetFonts)) fs.mkdirSync(targetFonts, { recursive: true });
+  fs.readdirSync(fontsDir).forEach(f => {
+    fs.copyFileSync(path.join(fontsDir, f), path.join(targetFonts, f));
+  });
+}
+
 // Create README
 const readme = `========================================================================
-ACTUALIZACIÓN CASANOVIA: WEDDINGCRAFT DESIGN Y MEJORAS RECIENTES
+ACTUALIZACIÓN CASANOVIA: INVITADOS, WEDDINGCRAFT Y MODAL DE ACOMPAÑANTES
 ========================================================================
-Este paquete contiene ÚNICAMENTE los archivos que han sido modificados:
+Este paquete contiene los archivos compilados listos para cPanel:
 - index.html (conector principal actualizado con los nuevos scripts)
-- assets/ (código JavaScript y CSS con los nuevos roles y módulo Finanzas)
+- assets/ (incluye el nuevo modal Asignar Acompañante y mejoras de WeddingCraft)
+- fonts/ (fuentes necesarias)
 
-NO CONTIENE archivos no modificados:
-- Ni base de datos (tus datos, eventos, usuarios y contraseñas quedan intactos).
-- Ni imágenes ni fotos de novios (uploads).
-- Ni fuentes, íconos o archivos estáticos no modificados.
+NO SOBREESCRIBE tus datos de base de datos ni uploads existentes.
 
 INSTRUCCIONES DE SUBIDA A CPANEL:
 1. Entra a cPanel -> Administrador de archivos -> public_html
-2. Sube y descomprime 'Actualizacion_Reciente.zip' (o 'Actualizacion_Reciente.tar.gz')
+2. Sube y descomprime 'Actualizacion_Reciente.tar.gz' (o 'casanovia-deploy.tar.gz')
    reemplazando los archivos coincidentes.
 3. ¡Listo! Recarga tu navegador en casanovia.pe con Ctrl + F5.
 ========================================================================`;
@@ -63,10 +71,14 @@ addDir(TARGET_DIR, zip);
 
 zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 9 } }).then((content) => {
   fs.writeFileSync(path.join(PUBLIC_DIR, 'Actualizacion_Reciente.zip'), content);
+  fs.writeFileSync(path.join(PUBLIC_DIR, 'casanovia-deploy.zip'), content);
   fs.writeFileSync(path.join(DIST_DIR, 'Actualizacion_Reciente.zip'), content);
-  console.log('✅ Actualizacion_Reciente.zip generado!');
+  fs.writeFileSync(path.join(DIST_DIR, 'casanovia-deploy.zip'), content);
+  console.log('✅ Actualizacion_Reciente.zip y casanovia-deploy.zip generados!');
 
   execSync(`tar -czf "${path.join(PUBLIC_DIR, 'Actualizacion_Reciente.tar.gz')}" -C "${TARGET_DIR}" .`);
+  fs.copyFileSync(path.join(PUBLIC_DIR, 'Actualizacion_Reciente.tar.gz'), path.join(PUBLIC_DIR, 'casanovia-deploy.tar.gz'));
   fs.copyFileSync(path.join(PUBLIC_DIR, 'Actualizacion_Reciente.tar.gz'), path.join(DIST_DIR, 'Actualizacion_Reciente.tar.gz'));
-  console.log('✅ Actualizacion_Reciente.tar.gz generado!');
+  fs.copyFileSync(path.join(PUBLIC_DIR, 'Actualizacion_Reciente.tar.gz'), path.join(DIST_DIR, 'casanovia-deploy.tar.gz'));
+  console.log('✅ Actualizacion_Reciente.tar.gz y casanovia-deploy.tar.gz generados!');
 });

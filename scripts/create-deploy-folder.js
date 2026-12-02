@@ -50,6 +50,12 @@ if (fs.existsSync(path.join(BACKEND_DIR, '.htaccess'))) {
   fs.copyFileSync(path.join(BACKEND_DIR, '.htaccess'), path.join(DEPLOY_DIR, '.htaccess'));
 }
 
+// Copiar snapshots públicos de invitaciones (/published_invitations/) si existen
+const pubInvDir = path.join(BACKEND_DIR, 'published_invitations');
+if (fs.existsSync(pubInvDir)) {
+  copyFolderSync(pubInvDir, path.join(DEPLOY_DIR, 'published_invitations'));
+}
+
 // 3. Crear carpetas necesarias
 console.log('📁 Creando estructura de carpetas...');
 

@@ -1,0 +1,1 @@
+import{j as e}from"./index-CbZfqa92.js";import"./vendor-icons-C_0Cvtip.js";import"./vendor-pdf-canvas-DoVcZGE2.js";import"./vendor-qrcode-DVE-vbsA.js";const n=()=>e.jsxDEV("div",{className:"p-4 text-xs text-gray-600",children:"Librería"},void 0,!1,{fileName:"/app/applet/src/WeddingCraft/components/LibraryPanel.tsx",lineNumber:3,columnNumber:10},void 0);export{n as LibraryPanel};

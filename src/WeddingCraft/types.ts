@@ -55,7 +55,9 @@ export interface WeddingDesignDocument {
   metadata: {
     createdAt: number;
     lastModified: number;
-    version: string;
+    version: string | number;
+    publishedAt?: number;
+    author?: string;
   };
   canvas: {
     width: number;
@@ -103,15 +105,19 @@ export interface BackgroundLayer {
   imageUrl?: string;
 }
 
+export type AnimationTrigger = 'onLoad' | 'onScroll' | 'onClick';
+
 export interface AnimationConfig {
   type: string;
   duration: number;
   delay: number;
   easing: string;
-  trigger: 'onLoad' | 'onScroll' | 'onClick';
+  trigger: AnimationTrigger;
   infinite?: boolean;
+  repeatOnScroll?: boolean;
   direction?: 'normal' | 'reverse' | 'alternate';
   intensity?: number;
+  specialEffect?: 'none' | 'petals' | 'sparkles' | 'particles' | 'envelope' | 'waxSeal';
 }
 
 export type CanvasElementType = 
@@ -127,7 +133,8 @@ export type CanvasElementType =
   | 'event-reception-card'
   | 'dress-code-card'
   | 'wishes-wall-card'
-  | 'couple-quote-contacts-card';
+  | 'couple-quote-contacts-card'
+  | 'falling-petals';
 
 export interface CanvasElement {
   id: string;
@@ -155,6 +162,7 @@ export interface CanvasElement {
     entrance?: AnimationConfig;
     permanent?: AnimationConfig;
     exit?: AnimationConfig;
+    specialEffect?: 'none' | 'petals' | 'sparkles' | 'particles' | 'envelope' | 'waxSeal';
   };
 }
 
@@ -165,6 +173,10 @@ export interface ElementStyle {
   titleColor?: string;
   titleFontFamily?: string;
   titleFontSize?: number;
+  titlePosition?: 'top' | 'bottom' | 'hidden' | string;
+  titleAlign?: 'left' | 'center' | 'right' | string;
+  titleGap?: number;
+  labelGap?: number;
   bodyFontSize?: number;
   badgeFontSize?: number;
   textAlign?: 'left' | 'center' | 'right' | 'justify';
@@ -173,6 +185,7 @@ export interface ElementStyle {
   containerBackgroundColor?: string;
   containerOpacity?: number;
   borderColor?: string;
+  borderWidth?: number;
   gap?: number;
   borderRadius?: number;
   cornerRadius?: number;
@@ -219,4 +232,15 @@ export interface ElementStyle {
   lineStyle?: 'solid' | 'dashed' | 'dotted';
   lineCap?: 'round' | 'butt' | 'square';
   orientation?: 'horizontal' | 'vertical';
+  showBackground?: boolean;
+  playButtonColor?: string;
+  pauseButtonColor?: string;
+  iconColor?: string;
+  playIconColor?: string;
+  pauseIconColor?: string;
+  buttonSizeScale?: number; // scale multiplier e.g. 0.6 to 1.4 or percentage
+  buttonBorderRadius?: number; // optional custom border radius for the button
+  showTitle?: boolean;
+  volume?: number;
+  autoPlay?: boolean;
 }

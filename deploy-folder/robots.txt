@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /uploads/
+
+# Sitemap de Casanovia para Google
+Sitemap: https://www.casanovia.pe/sitemap.xml

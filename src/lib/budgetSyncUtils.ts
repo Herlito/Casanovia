@@ -4,3 +4,7 @@ export function syncVendorsIntoBudget(vendors: any[], budget: any[]) {
 export function buildBudgetDirectlyFromVendors(vendors: any[]) {
   return [];
 }
+export function mapVendorCategoryToBudgetCategory(category: string): string {
+  return category || 'Otros Servicios';
+}
+
