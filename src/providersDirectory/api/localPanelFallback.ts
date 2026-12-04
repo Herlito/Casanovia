@@ -69,6 +69,41 @@ export function clearFallbackSession() {
   } catch {}
 }
 
+export async function fallbackGetRandomPanelUser(excludeProviderId = ''): Promise<{
+  providerId: string;
+  identifier: string;
+  businessName: string;
+  categoryName: string;
+}> {
+  const allProviders = await getMergedProviders();
+  const accounts = readJson<LocalAccount[]>(LOCAL_ACCOUNTS_KEY, []);
+  const active = allProviders.filter((p) => p.status === 'active');
+  const basePool = active.length > 0 ? active : allProviders;
+  const filteredPool =
+    basePool.length > 1 && excludeProviderId
+      ? basePool.filter((p) => p.id !== excludeProviderId)
+      : basePool;
+  const pool = filteredPool.length > 0 ? filteredPool : basePool;
+  if (pool.length === 0) {
+    throw new Error('No hay proveedores disponibles para mostrar.');
+  }
+  const chosen = pool[Math.floor(Math.random() * pool.length)];
+  const acc = accounts.find((a) => a.providerId === chosen.id);
+  const identifier = (
+    acc?.username ||
+    chosen.accountUsername ||
+    acc?.email ||
+    chosen.email ||
+    chosen.businessName
+  ).trim();
+  return {
+    providerId: chosen.id,
+    identifier,
+    businessName: chosen.businessName,
+    categoryName: chosen.categoryName || '',
+  };
+}
+
 export async function fallbackPanelLogin(data: {
   identifier?: string;
   password: string;
@@ -83,25 +118,48 @@ export async function fallbackPanelLogin(data: {
   }
 
   const allProviders = await getMergedProviders();
+  const accounts = readJson<LocalAccount[]>(LOCAL_ACCOUNTS_KEY, []);
 
   if (password === '00000') {
-    const active = allProviders.filter((p) => p.status === 'active');
-    const basePool = active.length > 0 ? active : allProviders;
-    const filteredPool =
-      basePool.length > 1 && excludeProviderId
-        ? basePool.filter((p) => p.id !== excludeProviderId)
-        : basePool;
-    const pool = filteredPool.length > 0 ? filteredPool : basePool;
-    if (pool.length === 0) {
-      throw new Error('No hay proveedores disponibles para mostrar.');
+    let chosen: ProviderProfile | undefined;
+
+    if (identifier) {
+      const norm = identifier.toLowerCase();
+      const matchedAcc = accounts.find(
+        (a) => a.username.toLowerCase() === norm || a.email.toLowerCase() === norm,
+      );
+      chosen = allProviders.find(
+        (p) =>
+          (matchedAcc && p.id === matchedAcc.providerId) ||
+          (p.accountUsername || '').toLowerCase() === norm ||
+          (p.email || '').toLowerCase() === norm ||
+          p.businessName.toLowerCase() === norm ||
+          p.id === identifier,
+      );
+      if (!chosen) {
+        throw new Error('No se encontró un proveedor con ese usuario o correo.');
+      }
+    } else {
+      const active = allProviders.filter((p) => p.status === 'active');
+      const basePool = active.length > 0 ? active : allProviders;
+      const filteredPool =
+        basePool.length > 1 && excludeProviderId
+          ? basePool.filter((p) => p.id !== excludeProviderId)
+          : basePool;
+      const pool = filteredPool.length > 0 ? filteredPool : basePool;
+      if (pool.length === 0) {
+        throw new Error('No hay proveedores disponibles para mostrar.');
+      }
+      chosen = pool[Math.floor(Math.random() * pool.length)];
     }
-    const chosen = pool[Math.floor(Math.random() * pool.length)];
+
+    const acc = accounts.find((a) => a.providerId === chosen!.id);
     const session: DirectorySession = {
       role: 'provider',
-      accountId: chosen.accountId || `panel_${chosen.id}`,
+      accountId: chosen.accountId || acc?.id || `panel_${chosen.id}`,
       providerId: chosen.id,
-      username: identifier || chosen.accountUsername || chosen.businessName,
-      email: chosen.email || '',
+      username: identifier || acc?.username || chosen.accountUsername || chosen.email || chosen.businessName,
+      email: acc?.email || chosen.email || '',
       businessName: chosen.businessName,
       profileStatus: chosen.status || 'active',
     };
@@ -117,7 +175,6 @@ export async function fallbackPanelLogin(data: {
     throw new Error('Ingresa tu usuario o correo electrónico y contraseña.');
   }
 
-  const accounts = readJson<LocalAccount[]>(LOCAL_ACCOUNTS_KEY, []);
   const norm = identifier.toLowerCase();
   const acc = accounts.find(
     (a) =>
@@ -501,4 +558,29 @@ export async function fallbackDeleteAdditional(id: string): Promise<ProviderAddi
   const additionals = current.additionals.filter((a) => a.id !== id);
   saveProviderOverride({ ...current, additionals });
   return additionals;
+}
+
+export async function fallbackCreateAllyInvitation(): Promise<InvitationShareInfo> {
+  const bytes = new Uint8Array(12);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  const token = `ally_${hex}`;
+  const code = `CSV-${hex.slice(0, 6).toUpperCase()}`;
+  const usageMap = readJson<Record<string, number>>(LOCAL_INVITES_KEY, {});
+  usageMap[token] = 0;
+  writeJson(LOCAL_INVITES_KEY, usageMap);
+  return {
+    code,
+    token,
+    maxUses: 3,
+    usedCount: 0,
+    remainingUses: 3,
+    status: 'active',
+  };
 }

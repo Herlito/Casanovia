@@ -867,6 +867,32 @@ if ($method === 'POST') {
         pd_send_json(['success' => true, 'additionals' => $provider['additionals'] ?? []]);
     }
 
+    if ($action === 'provider_create_ally_invitation') {
+        $sess = pd_require_role($pdo, 'provider');
+        $token = bin2hex(random_bytes(24));
+        $code = 'CSV-' . strtoupper(bin2hex(random_bytes(3)));
+        $invId = pd_uuid('inv');
+        $notes = 'Invitación de aliado generada por ' . ($sess['businessName'] ?: ($sess['username'] ?: $sess['providerId']));
+
+        $pdo->prepare("
+            INSERT INTO pd_invitations (id, token, code, max_uses, used_count, status, created_by_admin_id, notes, expires_at)
+            VALUES (?, ?, ?, 3, 0, 'active', NULL, ?, NULL)
+        ")->execute([$invId, $token, $code, $notes]);
+
+        pd_log_activity($pdo, 'provider', $sess['accountId'] ?: $sess['providerId'], 'ally_invitation_created', ['code' => $code], $invId, $sess['providerId']);
+        pd_send_json([
+            'success' => true,
+            'invitationShare' => [
+                'code' => $code,
+                'token' => $token,
+                'maxUses' => 3,
+                'usedCount' => 0,
+                'remainingUses' => 3,
+                'status' => 'active',
+            ],
+        ], 201);
+    }
+
     // ==================== MUTACIONES DE ADMINISTRADOR ====================
     if ($action === 'admin_create_provider') {
         $sess = pd_require_role($pdo, 'admin');

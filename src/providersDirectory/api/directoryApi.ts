@@ -186,6 +186,29 @@ export const directoryApi = {
     }
   },
 
+  async getRandomPanelUser(excludeProviderId = '') {
+    try {
+      const qs = new URLSearchParams({ action: 'panel_random_user' });
+      if (excludeProviderId) qs.set('excludeProviderId', excludeProviderId);
+      const res = await requestJson<{
+        success: true;
+        user: {
+          providerId: string;
+          identifier: string;
+          businessName: string;
+          categoryName: string;
+        };
+      }>(`/api/provider_auth.php?${qs.toString()}`);
+      return res.user;
+    } catch (err) {
+      if (isBackendUnavailable(err)) {
+        const { fallbackGetRandomPanelUser } = await import('./localPanelFallback');
+        return fallbackGetRandomPanelUser(excludeProviderId);
+      }
+      throw err;
+    }
+  },
+
   async panelLogin(data: { identifier?: string; password: string; excludeProviderId?: string }) {
     try {
       const res = await requestJson<{
@@ -346,6 +369,24 @@ export const directoryApi = {
       if (isBackendUnavailable(err)) {
         const { fallbackGetInvitationShare } = await import('./localPanelFallback');
         return { success: true as const, invitationShare: await fallbackGetInvitationShare() };
+      }
+      throw err;
+    }
+  },
+
+  async createAllyInvitation() {
+    try {
+      return await requestJson<{ success: true; invitationShare: InvitationShareInfo }>(
+        '/api/providers_directory.php',
+        {
+          method: 'POST',
+          body: JSON.stringify({ action: 'provider_create_ally_invitation' }),
+        },
+      );
+    } catch (err) {
+      if (isBackendUnavailable(err)) {
+        const { fallbackCreateAllyInvitation } = await import('./localPanelFallback');
+        return { success: true as const, invitationShare: await fallbackCreateAllyInvitation() };
       }
       throw err;
     }

@@ -8,24 +8,35 @@ import {
   Lock,
   LogOut,
   Pencil,
+  RefreshCw,
+  Share2,
+  UserPlus,
+  X,
 } from 'lucide-react';
 import { directoryApi } from '../api/directoryApi';
 import { useDirectoryAuth } from '../context/DirectoryAuthContext';
 import {
   ED_BTN,
+  ED_BTN_ICON,
   ED_BTN_PRIMARY,
   ED_CANVAS,
   ED_CARD,
   ED_INPUT,
   ED_INSET,
   ED_LABEL,
+  EditorialCopyButton,
   EditorialProviderStatus,
   RomanticDivider,
   getCategoryVisual,
 } from '../components/DirectoryEditorialUI';
 import { ProviderFichaBody } from '../components/PublicProviderDetailModal';
 import { ProviderFichaEditorModal } from '../components/ProviderFichaEditorModal';
-import type { DirectoryCategory, DirectoryCity, ProviderProfile } from '../types';
+import type {
+  DirectoryCategory,
+  DirectoryCity,
+  InvitationShareInfo,
+  ProviderProfile,
+} from '../types';
 
 const LAST_PROVIDER_STORAGE_KEY = 'casanovia_panel_last_provider_id';
 
@@ -40,6 +51,8 @@ export function PanelPage({
 
   // Login form state
   const [identifier, setIdentifier] = useState('');
+  const [candidateProviderId, setCandidateProviderId] = useState('');
+  const [loadingCandidate, setLoadingCandidate] = useState(false);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -53,8 +66,34 @@ export function PanelPage({
   const [cities, setCities] = useState<DirectoryCity[]>([]);
   const [editorOpen, setEditorOpen] = useState(false);
 
+  // Invitar aliado modal state
+  const [inviteModalOpen, setInviteModalOpen] = useState(false);
+  const [creatingInvite, setCreatingInvite] = useState(false);
+  const [allyInvite, setAllyInvite] = useState<InvitationShareInfo | null>(null);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+
   const isProviderLoggedIn = session?.role === 'provider';
   const activeProviderId = session?.role === 'provider' ? session.providerId : '';
+
+  const loadRandomCandidate = useCallback(async (explicitExcludeId = '') => {
+    setLoadingCandidate(true);
+    try {
+      let excludeId = explicitExcludeId;
+      if (!excludeId) {
+        try {
+          excludeId = window.sessionStorage.getItem(LAST_PROVIDER_STORAGE_KEY) || '';
+        } catch {}
+      }
+      const user = await directoryApi.getRandomPanelUser(excludeId);
+      setIdentifier(user.identifier);
+      setCandidateProviderId(user.providerId);
+      setLoginError(null);
+    } catch {
+      // Si no hay candidatos disponibles, dejar el campo editable vacío
+    } finally {
+      setLoadingCandidate(false);
+    }
+  }, []);
 
   const loadProviderAndCatalogs = useCallback(async () => {
     if (!isProviderLoggedIn) return;
@@ -84,13 +123,19 @@ export function PanelPage({
     } else {
       setProvider(null);
       setEditorOpen(false);
+      setPassword('');
+      void loadRandomCandidate();
     }
-  }, [isProviderLoggedIn, loadProviderAndCatalogs]);
+  }, [isProviderLoggedIn, loadProviderAndCatalogs, loadRandomCandidate]);
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError(null);
 
+    if (!identifier.trim()) {
+      setLoginError('Ingresa tu usuario o correo electrónico.');
+      return;
+    }
     if (!password) {
       setLoginError('Ingresa la contraseña de acceso.');
       return;
@@ -123,7 +168,24 @@ export function PanelPage({
 
   const handleLogout = async () => {
     setEditorOpen(false);
+    setInviteModalOpen(false);
+    setAllyInvite(null);
     await logout();
+  };
+
+  const handleInviteAlly = async () => {
+    setInviteError(null);
+    setCreatingInvite(true);
+    try {
+      const res = await directoryApi.createAllyInvitation();
+      setAllyInvite(res.invitationShare);
+      setInviteModalOpen(true);
+    } catch (err: any) {
+      setInviteError(err?.message || 'No se pudo generar el enlace de invitación.');
+      setInviteModalOpen(true);
+    } finally {
+      setCreatingInvite(false);
+    }
   };
 
   // Vista A: Login independiente de /panel
@@ -184,15 +246,28 @@ export function PanelPage({
                 <label htmlFor="panel-ident" className={ED_LABEL}>
                   Usuario o correo electrónico
                 </label>
-                <input
-                  id="panel-ident"
-                  type="text"
-                  autoComplete="username"
-                  value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="Opcional en pruebas o tu usuario"
-                  className={ED_INPUT}
-                />
+                <div className="relative">
+                  <input
+                    id="panel-ident"
+                    type="text"
+                    autoComplete="username"
+                    value={identifier}
+                    onChange={(e) => setIdentifier(e.target.value)}
+                    placeholder={loadingCandidate ? 'Cargando usuario...' : 'usuario@correo.com'}
+                    className={`${ED_INPUT} !pr-11`}
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void loadRandomCandidate(candidateProviderId)}
+                    disabled={loadingCandidate}
+                    title="Cargar otro usuario aleatorio"
+                    aria-label="Cargar otro usuario aleatorio"
+                    className="absolute right-3 top-2.5 text-[#7E6F6B] hover:text-[#3A2E2C] cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-4 h-4 ${loadingCandidate ? 'animate-spin' : ''}`} />
+                  </button>
+                </div>
               </div>
 
               <div>
@@ -222,8 +297,8 @@ export function PanelPage({
               </div>
 
               <div className={`${ED_INSET} px-3.5 py-2.5 text-[11px] text-[#5C4F4C] leading-relaxed`}>
-                Modo de pruebas activo: usa la clave temporal{' '}
-                <strong className="text-[#3A2E2C] font-bold">00000</strong> para ingresar y editar un proveedor aleatorio en cada inicio de sesión.
+                Modo de pruebas activo: se precarga un usuario aleatorio; ingresa la clave temporal{' '}
+                <strong className="text-[#3A2E2C] font-bold">00000</strong> manualmente para acceder y editar su ficha.
               </div>
 
               {loginError && (
@@ -354,14 +429,29 @@ export function PanelPage({
                 <span className="text-[#D4BEB7]">·</span>
                 <EditorialProviderStatus status={provider.status} />
               </div>
-              <button
-                type="button"
-                onClick={() => setEditorOpen(true)}
-                className={`${ED_BTN} !px-3.5 !py-1.5 text-xs`}
-              >
-                <Pencil className="w-3.5 h-3.5 text-[#9E6C65]" />
-                <span>Editar</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleInviteAlly}
+                  disabled={creatingInvite}
+                  className={`${ED_BTN} !px-3.5 !py-1.5 text-xs`}
+                >
+                  {creatingInvite ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#9E6C65]" />
+                  ) : (
+                    <UserPlus className="w-3.5 h-3.5 text-[#9E6C65]" />
+                  )}
+                  <span>Invitar aliado</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditorOpen(true)}
+                  className={`${ED_BTN} !px-3.5 !py-1.5 text-xs`}
+                >
+                  <Pencil className="w-3.5 h-3.5 text-[#9E6C65]" />
+                  <span>Editar</span>
+                </button>
+              </div>
             </div>
 
             <ProviderFichaBody
@@ -382,6 +472,136 @@ export function PanelPage({
           onClose={() => setEditorOpen(false)}
           onProviderUpdated={(updated) => setProvider(updated)}
         />
+      )}
+
+      {inviteModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#3B302F]/55 backdrop-blur-xs p-3 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setInviteModalOpen(false);
+          }}
+        >
+          <div className={`${ED_CARD} w-full max-w-lg p-5 sm:p-7 relative`}>
+            <button
+              type="button"
+              onClick={() => setInviteModalOpen(false)}
+              aria-label="Cerrar modal de invitación"
+              className={`${ED_BTN_ICON} absolute right-4 top-4`}
+            >
+              <X className="w-4 h-4 text-[#6E5E5B]" />
+            </button>
+
+            <div className="pr-10">
+              <p className="text-[11px] font-semibold text-[#6E5B57] uppercase tracking-[0.2em]">
+                Red de Aliados CASANOVIA
+              </p>
+              <h3
+                className="text-2xl sm:text-3xl font-semibold text-[#3A2E2C] mt-1"
+                style={{ fontFamily: "'Cormorant Garamond', 'Playfair Display', serif" }}
+              >
+                Invitar aliado
+              </h3>
+              <p className="text-xs sm:text-sm text-[#524441] mt-1.5 leading-relaxed">
+                Comparte este enlace directo con un nuevo proveedor para que cree su cuenta y complete su ficha comercial por primera vez.
+              </p>
+            </div>
+
+            {inviteError ? (
+              <div className="mt-5 space-y-4">
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-[#A1454A]">
+                  {inviteError}
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setInviteModalOpen(false)}
+                    className={ED_BTN}
+                  >
+                    Cerrar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleInviteAlly}
+                    disabled={creatingInvite}
+                    className={ED_BTN_PRIMARY}
+                  >
+                    {creatingInvite ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                    <span>Reintentar</span>
+                  </button>
+                </div>
+              </div>
+            ) : allyInvite ? (
+              (() => {
+                const inviteUrl = `${window.location.origin}/panel?token=${encodeURIComponent(allyInvite.token)}`;
+                const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(
+                  `¡Hola! Te invito a unirte al Directorio de Proveedores CASANOVIA. Registra tu marca directamente aquí: ${inviteUrl}`,
+                )}`;
+                return (
+                  <div className="mt-5 space-y-4">
+                    <div className={`${ED_INSET} p-3.5 sm:p-4 space-y-2.5`}>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider text-[#6E5E5B]">
+                        <span>Código: {allyInvite.code}</span>
+                        <span className="text-[#4F6349]">
+                          {allyInvite.remainingUses} {allyInvite.remainingUses === 1 ? 'uso disponible' : 'usos disponibles'}
+                        </span>
+                      </div>
+                      <input
+                        type="text"
+                        readOnly
+                        value={inviteUrl}
+                        onFocus={(e) => e.currentTarget.select()}
+                        aria-label="Enlace directo de registro"
+                        className={`${ED_INPUT} text-xs font-mono text-[#3A2E2C]`}
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <EditorialCopyButton text={inviteUrl} label="Copiar enlace" />
+                        <a
+                          href={whatsappUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={`${ED_BTN} !px-3.5 !py-1.5 text-xs`}
+                        >
+                          <Share2 className="w-3.5 h-3.5 text-[#9E6C65]" />
+                          <span>WhatsApp</span>
+                        </a>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleInviteAlly}
+                          disabled={creatingInvite}
+                          className={`${ED_BTN} !px-3.5 !py-1.5 text-xs`}
+                        >
+                          {creatingInvite ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#9E6C65]" />
+                          ) : (
+                            <RefreshCw className="w-3.5 h-3.5 text-[#9E6C65]" />
+                          )}
+                          <span>Nuevo link</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setInviteModalOpen(false);
+                            navigate(`/panel?token=${encodeURIComponent(allyInvite.token)}`);
+                          }}
+                          className={`${ED_BTN_PRIMARY} !px-3.5 !py-1.5 text-xs`}
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>Abrir registro</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()
+            ) : null}
+          </div>
+        </div>
       )}
     </div>
   );

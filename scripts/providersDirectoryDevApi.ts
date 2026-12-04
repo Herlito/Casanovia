@@ -893,6 +893,65 @@ export function registerProvidersDirectoryDevApi(server: ViteDevServer) {
             valid ? 200 : 400,
           );
         }
+
+        if (queryAction === 'panel_random_user') {
+          const excludeProviderId = (urlObj.searchParams.get('excludeProviderId') || '').trim();
+          const activeCount = db
+            .prepare("SELECT COUNT(*) AS c FROM pd_providers WHERE status = 'active'")
+            .get()?.c ?? 0;
+
+          let chosen: any = null;
+          if (activeCount > 1 && excludeProviderId) {
+            chosen = db
+              .prepare(
+                `SELECT p.id AS provider_id, p.business_name, p.category_name, p.email,
+                        a.username AS account_username, a.email AS account_email
+                 FROM pd_providers p
+                 LEFT JOIN pd_provider_accounts a ON a.id = p.account_id
+                 WHERE p.status = 'active' AND p.id != ?
+                 ORDER BY RANDOM() LIMIT 1`,
+              )
+              .get(excludeProviderId);
+          }
+          if (!chosen) {
+            chosen = db
+              .prepare(
+                `SELECT p.id AS provider_id, p.business_name, p.category_name, p.email,
+                        a.username AS account_username, a.email AS account_email
+                 FROM pd_providers p
+                 LEFT JOIN pd_provider_accounts a ON a.id = p.account_id
+                 WHERE p.status = 'active'
+                 ORDER BY RANDOM() LIMIT 1`,
+              )
+              .get();
+          }
+          if (!chosen) {
+            chosen = db
+              .prepare(
+                `SELECT p.id AS provider_id, p.business_name, p.category_name, p.email,
+                        a.username AS account_username, a.email AS account_email
+                 FROM pd_providers p
+                 LEFT JOIN pd_provider_accounts a ON a.id = p.account_id
+                 ORDER BY RANDOM() LIMIT 1`,
+              )
+              .get();
+          }
+          if (!chosen) {
+            return sendJson(res, { success: false, error: 'No hay proveedores disponibles.' }, 404);
+          }
+          const identifier = String(
+            chosen.account_username || chosen.account_email || chosen.email || chosen.business_name || '',
+          ).trim();
+          return sendJson(res, {
+            success: true,
+            user: {
+              providerId: chosen.provider_id,
+              identifier,
+              businessName: chosen.business_name,
+              categoryName: chosen.category_name || '',
+            },
+          });
+        }
         return sendJson(res, { success: false, error: 'Acción no válida.' }, 400);
       }
 
@@ -1098,50 +1157,72 @@ export function registerProvidersDirectoryDevApi(server: ViteDevServer) {
             return sendJson(res, { success: false, error: 'Ingresa la contraseña de acceso.' }, 400);
           }
 
-          // Modo temporal de pruebas: clave "00000" asigna un proveedor aleatorio en cada ingreso
+          // Modo temporal de pruebas: clave "00000" ingresa al proveedor indicado o a uno aleatorio si se deja vacío
           if (password === '00000') {
-            const activeCount = db
-              .prepare("SELECT COUNT(*) AS c FROM pd_providers WHERE status = 'active'")
-              .get()?.c ?? 0;
-
             let chosen: any = null;
-            if (activeCount > 1 && excludeProviderId) {
+
+            if (identifier) {
               chosen = db
                 .prepare(
                   `SELECT p.id AS provider_id, p.account_id, p.business_name, p.email, p.status AS profile_status,
-                          a.username AS account_username
+                          a.username AS account_username, a.email AS account_email
                    FROM pd_providers p
                    LEFT JOIN pd_provider_accounts a ON a.id = p.account_id
-                   WHERE p.status = 'active' AND p.id != ?
-                   ORDER BY RANDOM() LIMIT 1`,
+                   WHERE LOWER(COALESCE(a.username, '')) = LOWER(?)
+                      OR LOWER(COALESCE(a.email, '')) = LOWER(?)
+                      OR LOWER(COALESCE(p.email, '')) = LOWER(?)
+                      OR LOWER(COALESCE(p.business_name, '')) = LOWER(?)
+                      OR p.id = ?
+                   LIMIT 1`,
                 )
-                .get(excludeProviderId);
-            }
-            if (!chosen) {
-              chosen = db
-                .prepare(
-                  `SELECT p.id AS provider_id, p.account_id, p.business_name, p.email, p.status AS profile_status,
-                          a.username AS account_username
-                   FROM pd_providers p
-                   LEFT JOIN pd_provider_accounts a ON a.id = p.account_id
-                   WHERE p.status = 'active'
-                   ORDER BY RANDOM() LIMIT 1`,
-                )
-                .get();
-            }
-            if (!chosen) {
-              chosen = db
-                .prepare(
-                  `SELECT p.id AS provider_id, p.account_id, p.business_name, p.email, p.status AS profile_status,
-                          a.username AS account_username
-                   FROM pd_providers p
-                   LEFT JOIN pd_provider_accounts a ON a.id = p.account_id
-                   ORDER BY RANDOM() LIMIT 1`,
-                )
-                .get();
-            }
-            if (!chosen) {
-              return sendJson(res, { success: false, error: 'No hay proveedores registrados para mostrar.' }, 404);
+                .get(identifier, identifier, identifier, identifier, identifier);
+
+              if (!chosen) {
+                return sendJson(res, { success: false, error: 'No se encontró un proveedor con ese usuario o correo.' }, 401);
+              }
+            } else {
+              const activeCount = db
+                .prepare("SELECT COUNT(*) AS c FROM pd_providers WHERE status = 'active'")
+                .get()?.c ?? 0;
+
+              if (activeCount > 1 && excludeProviderId) {
+                chosen = db
+                  .prepare(
+                    `SELECT p.id AS provider_id, p.account_id, p.business_name, p.email, p.status AS profile_status,
+                            a.username AS account_username, a.email AS account_email
+                     FROM pd_providers p
+                     LEFT JOIN pd_provider_accounts a ON a.id = p.account_id
+                     WHERE p.status = 'active' AND p.id != ?
+                     ORDER BY RANDOM() LIMIT 1`,
+                  )
+                  .get(excludeProviderId);
+              }
+              if (!chosen) {
+                chosen = db
+                  .prepare(
+                    `SELECT p.id AS provider_id, p.account_id, p.business_name, p.email, p.status AS profile_status,
+                            a.username AS account_username, a.email AS account_email
+                     FROM pd_providers p
+                     LEFT JOIN pd_provider_accounts a ON a.id = p.account_id
+                     WHERE p.status = 'active'
+                     ORDER BY RANDOM() LIMIT 1`,
+                  )
+                  .get();
+              }
+              if (!chosen) {
+                chosen = db
+                  .prepare(
+                    `SELECT p.id AS provider_id, p.account_id, p.business_name, p.email, p.status AS profile_status,
+                            a.username AS account_username, a.email AS account_email
+                     FROM pd_providers p
+                     LEFT JOIN pd_provider_accounts a ON a.id = p.account_id
+                     ORDER BY RANDOM() LIMIT 1`,
+                  )
+                  .get();
+              }
+              if (!chosen) {
+                return sendJson(res, { success: false, error: 'No hay proveedores registrados para mostrar.' }, 404);
+              }
             }
 
             const { rawToken, cookie } = createSession(db, req, chosen.provider_id, 'provider_panel');
@@ -1156,8 +1237,8 @@ export function registerProvidersDirectoryDevApi(server: ViteDevServer) {
                   role: 'provider',
                   accountId: chosen.account_id || `panel_${chosen.provider_id}`,
                   providerId: chosen.provider_id,
-                  username: identifier || chosen.account_username || chosen.business_name,
-                  email: chosen.email || '',
+                  username: identifier || chosen.account_username || chosen.email || chosen.business_name,
+                  email: chosen.account_email || chosen.email || '',
                   businessName: chosen.business_name,
                   profileStatus: chosen.profile_status || 'active',
                 },
@@ -1813,6 +1894,33 @@ export function registerProvidersDirectoryDevApi(server: ViteDevServer) {
             const resDel = db.prepare('DELETE FROM pd_provider_additionals WHERE id = ? AND provider_id = ?').run(addId, sess.providerId);
             if (resDel.changes === 0) return sendJson(res, { success: false, error: 'Servicio adicional no encontrado o sin permisos.' }, 403);
             return sendJson(res, { success: true, additionals: loadFullProvider(db, sess.providerId)?.additionals || [] });
+          }
+
+          if (action === 'provider_create_ally_invitation') {
+            const token = crypto.randomBytes(24).toString('hex');
+            const code = `CSV-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+            const invId = pdUuid('inv');
+            const notes = `Invitación de aliado generada por ${sess.businessName || sess.username || sess.providerId}`;
+            db.prepare(
+              `INSERT INTO pd_invitations (id, token, code, max_uses, used_count, status, created_by_admin_id, notes, expires_at)
+               VALUES (?, ?, ?, 3, 0, 'active', NULL, ?, NULL)`,
+            ).run(invId, token, code, notes);
+            logActivity(db, 'provider', sess.accountId || sess.providerId, 'ally_invitation_created', { code }, invId, sess.providerId);
+            return sendJson(
+              res,
+              {
+                success: true,
+                invitationShare: {
+                  code,
+                  token,
+                  maxUses: 3,
+                  usedCount: 0,
+                  remainingUses: 3,
+                  status: 'active',
+                },
+              },
+              201,
+            );
           }
 
           return sendJson(res, { success: false, error: 'Acción de proveedor no válida.' }, 400);

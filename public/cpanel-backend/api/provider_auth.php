@@ -83,6 +83,60 @@ if ($method === 'GET') {
         ], $valid ? 200 : 400);
     }
 
+    if ($action === 'panel_random_user') {
+        $excludeProviderId = trim((string)($_GET['excludeProviderId'] ?? ''));
+        $driver = strtolower((string)$pdo->getAttribute(PDO::ATTR_DRIVER_NAME));
+        $randFn = ($driver === 'mysql') ? 'RAND()' : 'RANDOM()';
+        $activeCount = (int)($pdo->query("SELECT COUNT(*) AS c FROM pd_providers WHERE status = 'active'")->fetch()['c'] ?? 0);
+
+        $chosen = null;
+        if ($activeCount > 1 && $excludeProviderId !== '') {
+            $stmt = $pdo->prepare("
+                SELECT p.id AS provider_id, p.business_name, p.category_name, p.email,
+                       a.username AS account_username, a.email AS account_email
+                FROM pd_providers p
+                LEFT JOIN pd_provider_accounts a ON a.id = p.account_id
+                WHERE p.status = 'active' AND p.id != ?
+                ORDER BY {$randFn} LIMIT 1
+            ");
+            $stmt->execute([$excludeProviderId]);
+            $chosen = $stmt->fetch();
+        }
+        if (!$chosen) {
+            $chosen = $pdo->query("
+                SELECT p.id AS provider_id, p.business_name, p.category_name, p.email,
+                       a.username AS account_username, a.email AS account_email
+                FROM pd_providers p
+                LEFT JOIN pd_provider_accounts a ON a.id = p.account_id
+                WHERE p.status = 'active'
+                ORDER BY {$randFn} LIMIT 1
+            ")->fetch();
+        }
+        if (!$chosen) {
+            $chosen = $pdo->query("
+                SELECT p.id AS provider_id, p.business_name, p.category_name, p.email,
+                       a.username AS account_username, a.email AS account_email
+                FROM pd_providers p
+                LEFT JOIN pd_provider_accounts a ON a.id = p.account_id
+                ORDER BY {$randFn} LIMIT 1
+            ")->fetch();
+        }
+        if (!$chosen) {
+            pd_send_json(['success' => false, 'error' => 'No hay proveedores disponibles.'], 404);
+        }
+
+        $randIdent = trim((string)($chosen['account_username'] ?: ($chosen['account_email'] ?: ($chosen['email'] ?: $chosen['business_name']))));
+        pd_send_json([
+            'success' => true,
+            'user' => [
+                'providerId' => $chosen['provider_id'],
+                'identifier' => $randIdent,
+                'businessName' => $chosen['business_name'],
+                'categoryName' => $chosen['category_name'] ?? '',
+            ],
+        ]);
+    }
+
     pd_send_json(['success' => false, 'error' => 'Acción GET no válida.'], 400);
 }
 
@@ -314,44 +368,65 @@ if ($method === 'POST') {
         }
 
         if ($password === '00000') {
-            $driver = strtolower((string)$pdo->getAttribute(PDO::ATTR_DRIVER_NAME));
-            $randFn = ($driver === 'mysql') ? 'RAND()' : 'RANDOM()';
-            $activeCount = (int)($pdo->query("SELECT COUNT(*) AS c FROM pd_providers WHERE status = 'active'")->fetch()['c'] ?? 0);
-
             $chosen = null;
-            if ($activeCount > 1 && $excludeProviderId !== '') {
+
+            if ($identifier !== '') {
                 $stmt = $pdo->prepare("
                     SELECT p.id AS provider_id, p.account_id, p.business_name, p.email, p.status AS profile_status,
-                           a.username AS account_username
+                           a.username AS account_username, a.email AS account_email
                     FROM pd_providers p
                     LEFT JOIN pd_provider_accounts a ON a.id = p.account_id
-                    WHERE p.status = 'active' AND p.id != ?
-                    ORDER BY {$randFn} LIMIT 1
+                    WHERE LOWER(COALESCE(a.username, '')) = LOWER(?)
+                       OR LOWER(COALESCE(a.email, '')) = LOWER(?)
+                       OR LOWER(COALESCE(p.email, '')) = LOWER(?)
+                       OR LOWER(COALESCE(p.business_name, '')) = LOWER(?)
+                       OR p.id = ?
+                    LIMIT 1
                 ");
-                $stmt->execute([$excludeProviderId]);
+                $stmt->execute([$identifier, $identifier, $identifier, $identifier, $identifier]);
                 $chosen = $stmt->fetch();
-            }
-            if (!$chosen) {
-                $chosen = $pdo->query("
-                    SELECT p.id AS provider_id, p.account_id, p.business_name, p.email, p.status AS profile_status,
-                           a.username AS account_username
-                    FROM pd_providers p
-                    LEFT JOIN pd_provider_accounts a ON a.id = p.account_id
-                    WHERE p.status = 'active'
-                    ORDER BY {$randFn} LIMIT 1
-                ")->fetch();
-            }
-            if (!$chosen) {
-                $chosen = $pdo->query("
-                    SELECT p.id AS provider_id, p.account_id, p.business_name, p.email, p.status AS profile_status,
-                           a.username AS account_username
-                    FROM pd_providers p
-                    LEFT JOIN pd_provider_accounts a ON a.id = p.account_id
-                    ORDER BY {$randFn} LIMIT 1
-                ")->fetch();
-            }
-            if (!$chosen) {
-                pd_send_json(['success' => false, 'error' => 'No hay proveedores disponibles para mostrar.'], 404);
+                if (!$chosen) {
+                    pd_send_json(['success' => false, 'error' => 'No se encontró un proveedor con ese usuario o correo.'], 401);
+                }
+            } else {
+                $driver = strtolower((string)$pdo->getAttribute(PDO::ATTR_DRIVER_NAME));
+                $randFn = ($driver === 'mysql') ? 'RAND()' : 'RANDOM()';
+                $activeCount = (int)($pdo->query("SELECT COUNT(*) AS c FROM pd_providers WHERE status = 'active'")->fetch()['c'] ?? 0);
+
+                if ($activeCount > 1 && $excludeProviderId !== '') {
+                    $stmt = $pdo->prepare("
+                        SELECT p.id AS provider_id, p.account_id, p.business_name, p.email, p.status AS profile_status,
+                               a.username AS account_username, a.email AS account_email
+                        FROM pd_providers p
+                        LEFT JOIN pd_provider_accounts a ON a.id = p.account_id
+                        WHERE p.status = 'active' AND p.id != ?
+                        ORDER BY {$randFn} LIMIT 1
+                    ");
+                    $stmt->execute([$excludeProviderId]);
+                    $chosen = $stmt->fetch();
+                }
+                if (!$chosen) {
+                    $chosen = $pdo->query("
+                        SELECT p.id AS provider_id, p.account_id, p.business_name, p.email, p.status AS profile_status,
+                               a.username AS account_username, a.email AS account_email
+                        FROM pd_providers p
+                        LEFT JOIN pd_provider_accounts a ON a.id = p.account_id
+                        WHERE p.status = 'active'
+                        ORDER BY {$randFn} LIMIT 1
+                    ")->fetch();
+                }
+                if (!$chosen) {
+                    $chosen = $pdo->query("
+                        SELECT p.id AS provider_id, p.account_id, p.business_name, p.email, p.status AS profile_status,
+                               a.username AS account_username, a.email AS account_email
+                        FROM pd_providers p
+                        LEFT JOIN pd_provider_accounts a ON a.id = p.account_id
+                        ORDER BY {$randFn} LIMIT 1
+                    ")->fetch();
+                }
+                if (!$chosen) {
+                    pd_send_json(['success' => false, 'error' => 'No hay proveedores disponibles para mostrar.'], 404);
+                }
             }
 
             $token = pd_create_session($pdo, $chosen['provider_id'], 'provider_panel');
@@ -364,8 +439,8 @@ if ($method === 'POST') {
                     'role' => 'provider',
                     'accountId' => $chosen['account_id'] ?: ('panel_' . $chosen['provider_id']),
                     'providerId' => $chosen['provider_id'],
-                    'username' => $identifier !== '' ? $identifier : ($chosen['account_username'] ?: $chosen['business_name']),
-                    'email' => $chosen['email'] ?: '',
+                    'username' => $identifier !== '' ? $identifier : ($chosen['account_username'] ?: ($chosen['email'] ?: $chosen['business_name'])),
+                    'email' => $chosen['account_email'] ?: ($chosen['email'] ?: ''),
                     'businessName' => $chosen['business_name'],
                     'profileStatus' => $chosen['profile_status'] ?: 'active',
                 ]
