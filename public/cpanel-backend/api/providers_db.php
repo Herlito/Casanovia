@@ -547,6 +547,29 @@ function pd_current_session(PDO $pdo): ?array {
         ];
     }
 
+    if ($sess['subject_type'] === 'provider_panel') {
+        $pStmt = $pdo->prepare("
+            SELECT p.id AS provider_id, p.account_id, p.business_name, p.email, p.status AS profile_status,
+                   a.username AS account_username
+            FROM pd_providers p
+            LEFT JOIN pd_provider_accounts a ON a.id = p.account_id
+            WHERE p.id = ? LIMIT 1
+        ");
+        $pStmt->execute([$sess['subject_id']]);
+        $row = $pStmt->fetch();
+        if (!$row) return null;
+        return [
+            'role' => 'provider',
+            'accountId' => $row['account_id'] ?: ('panel_' . $row['provider_id']),
+            'providerId' => $row['provider_id'],
+            'username' => $row['account_username'] ?: $row['business_name'],
+            'email' => $row['email'] ?: '',
+            'businessName' => $row['business_name'],
+            'profileStatus' => $row['profile_status'] ?: 'active',
+            'token' => $token,
+        ];
+    }
+
     return null;
 }
 

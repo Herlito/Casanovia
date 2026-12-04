@@ -11,6 +11,7 @@ interface DirectoryAuthContextValue {
   refreshSession: () => Promise<void>;
   claimAdmin: (data: { username: string; email: string; password: string }) => Promise<void>;
   loginAdmin: (data: { username: string; password: string }) => Promise<void>;
+  loginPanel: (data: { identifier?: string; password: string; excludeProviderId?: string }) => Promise<DirectorySession>;
   loginProvider: (data: { identifier: string; password: string }) => Promise<void>;
   registerProvider: (data: {
     token: string;
@@ -61,6 +62,12 @@ export function DirectoryAuthProvider({ children }: { children: React.ReactNode 
     setAdminClaimRequired(false);
   };
 
+  const loginPanel = async (data: { identifier?: string; password: string; excludeProviderId?: string }) => {
+    const res = await directoryApi.panelLogin(data);
+    setSession(res.session);
+    return res.session;
+  };
+
   const loginProvider = async (data: { identifier: string; password: string }) => {
     const res = await directoryApi.providerLogin(data);
     setSession(res.session);
@@ -98,6 +105,7 @@ export function DirectoryAuthProvider({ children }: { children: React.ReactNode 
         refreshSession,
         claimAdmin,
         loginAdmin,
+        loginPanel,
         loginProvider,
         registerProvider,
         logout,

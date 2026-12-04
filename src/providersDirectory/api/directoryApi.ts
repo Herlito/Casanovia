@@ -65,14 +65,33 @@ async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
   return payload as T;
 }
 
+function isBackendUnavailable(err: unknown): boolean {
+  return (
+    err instanceof DirectoryApiError &&
+    (err.status === 404 || err.message === 'Respuesta inesperada del servidor.')
+  );
+}
+
 export const directoryApi = {
   // ---- AUTH ----
   async me() {
-    return requestJson<{
-      success: true;
-      session: DirectorySession | null;
-      adminClaimRequired: boolean;
-    }>('/api/provider_auth.php?action=me');
+    try {
+      return await requestJson<{
+        success: true;
+        session: DirectorySession | null;
+        adminClaimRequired: boolean;
+      }>('/api/provider_auth.php?action=me');
+    } catch (err) {
+      if (isBackendUnavailable(err)) {
+        const { getFallbackSession } = await import('./localPanelFallback');
+        return {
+          success: true as const,
+          session: getFallbackSession(),
+          adminClaimRequired: false,
+        };
+      }
+      throw err;
+    }
   },
 
   async claimAdmin(data: { username: string; email: string; password: string }) {
@@ -102,25 +121,37 @@ export const directoryApi = {
   },
 
   async validateInvitation(token: string) {
-    const res = await fetch(`/api/provider_auth.php?action=validate_invitation&token=${encodeURIComponent(token)}`, {
-      credentials: 'include',
-      cache: 'no-store',
-      headers: { 'X-Requested-With': 'XMLHttpRequest' },
-    });
-    const payload = await res.json().catch(() => null);
-    return payload as {
-      success: boolean;
-      valid: boolean;
-      error: string | null;
-      invitation?: {
-        id: string;
-        code: string;
-        maxUses: number;
-        usedCount: number;
-        remainingUses: number;
-        status: string;
+    try {
+      const res = await fetch(
+        `/api/provider_auth.php?action=validate_invitation&token=${encodeURIComponent(token)}`,
+        {
+          credentials: 'include',
+          cache: 'no-store',
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        },
+      );
+      const payload = await res.json().catch(() => null);
+      if (!payload || res.status === 404) {
+        const { fallbackValidateInvitation } = await import('./localPanelFallback');
+        return fallbackValidateInvitation(token);
+      }
+      return payload as {
+        success: boolean;
+        valid: boolean;
+        error: string | null;
+        invitation?: {
+          id: string;
+          code: string;
+          maxUses: number;
+          usedCount: number;
+          remainingUses: number;
+          status: string;
+        };
       };
-    };
+    } catch {
+      const { fallbackValidateInvitation } = await import('./localPanelFallback');
+      return fallbackValidateInvitation(token);
+    }
   },
 
   async registerProvider(data: {
@@ -132,30 +163,54 @@ export const directoryApi = {
     acceptTerms: boolean;
     acceptPrivacy: boolean;
   }) {
-    const res = await requestJson<{
-      success: true;
-      token: string;
-      session: DirectorySession;
-      invitationShare: InvitationShareInfo;
-    }>('/api/provider_auth.php', {
-      method: 'POST',
-      body: JSON.stringify({ action: 'register_provider', ...data }),
-    });
-    if (res.token) setDirectoryAuthToken(res.token);
-    return res;
+    try {
+      const res = await requestJson<{
+        success: true;
+        token: string;
+        session: DirectorySession;
+        invitationShare: InvitationShareInfo;
+      }>('/api/provider_auth.php', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'register_provider', ...data }),
+      });
+      if (res.token) setDirectoryAuthToken(res.token);
+      return res;
+    } catch (err) {
+      if (isBackendUnavailable(err)) {
+        const { fallbackRegisterProvider } = await import('./localPanelFallback');
+        const res = await fallbackRegisterProvider(data);
+        setDirectoryAuthToken(res.token);
+        return res;
+      }
+      throw err;
+    }
+  },
+
+  async panelLogin(data: { identifier?: string; password: string; excludeProviderId?: string }) {
+    try {
+      const res = await requestJson<{
+        success: true;
+        token: string;
+        session: DirectorySession;
+      }>('/api/provider_auth.php', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'panel_login', ...data }),
+      });
+      if (res.token) setDirectoryAuthToken(res.token);
+      return res;
+    } catch (err) {
+      if (isBackendUnavailable(err)) {
+        const { fallbackPanelLogin } = await import('./localPanelFallback');
+        const res = await fallbackPanelLogin(data);
+        setDirectoryAuthToken(res.token);
+        return res;
+      }
+      throw err;
+    }
   },
 
   async providerLogin(data: { identifier: string; password: string }) {
-    const res = await requestJson<{
-      success: true;
-      token: string;
-      session: DirectorySession;
-    }>('/api/provider_auth.php', {
-      method: 'POST',
-      body: JSON.stringify({ action: 'provider_login', ...data }),
-    });
-    if (res.token) setDirectoryAuthToken(res.token);
-    return res;
+    return this.panelLogin(data);
   },
 
   async changePassword(data: { currentPassword: string; newPassword: string; confirmPassword: string }) {
@@ -166,12 +221,16 @@ export const directoryApi = {
   },
 
   async logout() {
+    const { clearFallbackSession } = await import('./localPanelFallback');
     try {
       await requestJson<{ success: true }>('/api/provider_auth.php', {
         method: 'POST',
         body: JSON.stringify({ action: 'logout' }),
       });
+    } catch {
+      // Ignorar si no existe backend
     } finally {
+      clearFallbackSession();
       setDirectoryAuthToken(null);
     }
   },
@@ -180,11 +239,23 @@ export const directoryApi = {
   async uploadImage(file: File): Promise<string> {
     const form = new FormData();
     form.append('file', file);
-    const res = await requestJson<{ success: true; url: string }>('/api/provider_upload.php', {
-      method: 'POST',
-      body: form,
-    });
-    return res.url;
+    try {
+      const res = await requestJson<{ success: true; url: string }>('/api/provider_upload.php', {
+        method: 'POST',
+        body: form,
+      });
+      return res.url;
+    } catch (err) {
+      if (isBackendUnavailable(err)) {
+        return await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('No se pudo leer la imagen.'));
+          reader.readAsDataURL(file);
+        });
+      }
+      throw err;
+    }
   },
 
   // ---- CATÁLOGOS Y DIRECTORIO PÚBLICO ----
@@ -196,7 +267,7 @@ export const directoryApi = {
         cities: DirectoryCity[];
       }>('/api/providers_directory.php?action=public_catalogs');
     } catch (err) {
-      if (err instanceof DirectoryApiError && (err.status === 404 || err.message === 'Respuesta inesperada del servidor.')) {
+      if (isBackendUnavailable(err)) {
         const { TEMP_DEMO_CATEGORIES, TEMP_DEMO_CITIES } = await import('../data/tempDemoDirectory');
         return {
           success: true as const,
@@ -228,7 +299,7 @@ export const directoryApi = {
         pagination: PaginationInfo;
       }>(`/api/providers_directory.php?${qs.toString()}`);
     } catch (err) {
-      if (err instanceof DirectoryApiError && (err.status === 404 || err.message === 'Respuesta inesperada del servidor.')) {
+      if (isBackendUnavailable(err)) {
         const { queryTempDemoDirectory } = await import('../data/tempDemoDirectory');
         return queryTempDemoDirectory(filters);
       }
@@ -242,7 +313,7 @@ export const directoryApi = {
         `/api/providers_directory.php?action=public_provider_detail&id=${encodeURIComponent(id)}`,
       );
     } catch (err) {
-      if (err instanceof DirectoryApiError && (err.status === 404 || err.message === 'Respuesta inesperada del servidor.')) {
+      if (isBackendUnavailable(err)) {
         const { TEMP_DEMO_PROVIDERS } = await import('../data/tempDemoDirectory');
         const found = TEMP_DEMO_PROVIDERS.find((p) => p.id === id);
         if (found) return { success: true as const, provider: found };
@@ -251,17 +322,33 @@ export const directoryApi = {
     }
   },
 
-  // ---- PORTAL PROVEEDOR ----
+  // ---- PORTAL PROVEEDOR / PANEL ----
   async getProviderProfile() {
-    return requestJson<{ success: true; provider: ProviderProfile }>(
-      '/api/providers_directory.php?action=provider_profile',
-    );
+    try {
+      return await requestJson<{ success: true; provider: ProviderProfile }>(
+        '/api/providers_directory.php?action=provider_profile',
+      );
+    } catch (err) {
+      if (isBackendUnavailable(err)) {
+        const { fallbackGetProviderProfile } = await import('./localPanelFallback');
+        return { success: true as const, provider: await fallbackGetProviderProfile() };
+      }
+      throw err;
+    }
   },
 
   async getProviderInvitationShare() {
-    return requestJson<{ success: true; invitationShare: InvitationShareInfo | null }>(
-      '/api/providers_directory.php?action=provider_invitation_share',
-    );
+    try {
+      return await requestJson<{ success: true; invitationShare: InvitationShareInfo | null }>(
+        '/api/providers_directory.php?action=provider_invitation_share',
+      );
+    } catch (err) {
+      if (isBackendUnavailable(err)) {
+        const { fallbackGetInvitationShare } = await import('./localPanelFallback');
+        return { success: true as const, invitationShare: await fallbackGetInvitationShare() };
+      }
+      throw err;
+    }
   },
 
   async saveProviderProfile(data: {
@@ -277,10 +364,18 @@ export const directoryApi = {
     socialLinks: Array<{ networkName: string; url: string }>;
     isPublished?: boolean;
   }) {
-    return requestJson<{ success: true; provider: ProviderProfile }>('/api/providers_directory.php', {
-      method: 'POST',
-      body: JSON.stringify({ action: 'provider_save_profile', ...data }),
-    });
+    try {
+      return await requestJson<{ success: true; provider: ProviderProfile }>('/api/providers_directory.php', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'provider_save_profile', ...data }),
+      });
+    } catch (err) {
+      if (isBackendUnavailable(err)) {
+        const { fallbackSaveProviderProfile } = await import('./localPanelFallback');
+        return { success: true as const, provider: await fallbackSaveProviderProfile(data) };
+      }
+      throw err;
+    }
   },
 
   async saveProviderPackage(data: {
@@ -294,24 +389,48 @@ export const directoryApi = {
     conditions: string;
     isPublished: boolean;
   }) {
-    return requestJson<{ success: true; packages: ProviderPackage[] }>('/api/providers_directory.php', {
-      method: 'POST',
-      body: JSON.stringify({ action: 'provider_save_package', ...data }),
-    });
+    try {
+      return await requestJson<{ success: true; packages: ProviderPackage[] }>('/api/providers_directory.php', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'provider_save_package', ...data }),
+      });
+    } catch (err) {
+      if (isBackendUnavailable(err)) {
+        const { fallbackSavePackage } = await import('./localPanelFallback');
+        return { success: true as const, packages: await fallbackSavePackage(data) };
+      }
+      throw err;
+    }
   },
 
   async reorderProviderPackages(orderedIds: string[]) {
-    return requestJson<{ success: true; packages: ProviderPackage[] }>('/api/providers_directory.php', {
-      method: 'POST',
-      body: JSON.stringify({ action: 'provider_reorder_packages', orderedIds }),
-    });
+    try {
+      return await requestJson<{ success: true; packages: ProviderPackage[] }>('/api/providers_directory.php', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'provider_reorder_packages', orderedIds }),
+      });
+    } catch (err) {
+      if (isBackendUnavailable(err)) {
+        const { fallbackReorderPackages } = await import('./localPanelFallback');
+        return { success: true as const, packages: await fallbackReorderPackages(orderedIds) };
+      }
+      throw err;
+    }
   },
 
   async deleteProviderPackage(id: string) {
-    return requestJson<{ success: true; packages: ProviderPackage[] }>('/api/providers_directory.php', {
-      method: 'POST',
-      body: JSON.stringify({ action: 'provider_delete_package', id }),
-    });
+    try {
+      return await requestJson<{ success: true; packages: ProviderPackage[] }>('/api/providers_directory.php', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'provider_delete_package', id }),
+      });
+    } catch (err) {
+      if (isBackendUnavailable(err)) {
+        const { fallbackDeletePackage } = await import('./localPanelFallback');
+        return { success: true as const, packages: await fallbackDeletePackage(id) };
+      }
+      throw err;
+    }
   },
 
   async saveProviderAdditional(data: {
@@ -323,17 +442,33 @@ export const directoryApi = {
     photoUrl: string;
     isPublished: boolean;
   }) {
-    return requestJson<{ success: true; additionals: ProviderAdditional[] }>('/api/providers_directory.php', {
-      method: 'POST',
-      body: JSON.stringify({ action: 'provider_save_additional', ...data }),
-    });
+    try {
+      return await requestJson<{ success: true; additionals: ProviderAdditional[] }>('/api/providers_directory.php', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'provider_save_additional', ...data }),
+      });
+    } catch (err) {
+      if (isBackendUnavailable(err)) {
+        const { fallbackSaveAdditional } = await import('./localPanelFallback');
+        return { success: true as const, additionals: await fallbackSaveAdditional(data) };
+      }
+      throw err;
+    }
   },
 
   async deleteProviderAdditional(id: string) {
-    return requestJson<{ success: true; additionals: ProviderAdditional[] }>('/api/providers_directory.php', {
-      method: 'POST',
-      body: JSON.stringify({ action: 'provider_delete_additional', id }),
-    });
+    try {
+      return await requestJson<{ success: true; additionals: ProviderAdditional[] }>('/api/providers_directory.php', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'provider_delete_additional', id }),
+      });
+    } catch (err) {
+      if (isBackendUnavailable(err)) {
+        const { fallbackDeleteAdditional } = await import('./localPanelFallback');
+        return { success: true as const, additionals: await fallbackDeleteAdditional(id) };
+      }
+      throw err;
+    }
   },
 
   // ---- ADMINISTRADOR ----

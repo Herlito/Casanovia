@@ -24,7 +24,8 @@ if (typeof window !== 'undefined' && window.CanvasRenderingContext2D) {
 
 const isProvidersDirectoryRoute =
   typeof window !== 'undefined' &&
-  (window.location.pathname.startsWith('/directorio-proveedores') ||
+  (window.location.pathname.startsWith('/panel') ||
+    window.location.pathname.startsWith('/directorio-proveedores') ||
     window.location.pathname.startsWith('/proveedor'));
 
 createRoot(document.getElementById('root')!).render(

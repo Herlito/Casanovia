@@ -437,7 +437,7 @@ export function ProviderPortalPage({
 
   const inviteUrl =
     typeof window !== 'undefined' && shareInfo?.token
-      ? `${window.location.origin}/proveedor/registro?token=${encodeURIComponent(shareInfo.token)}`
+      ? `${window.location.origin}/panel?token=${encodeURIComponent(shareInfo.token)}`
       : '';
 
   const menuItems: Array<{

@@ -210,7 +210,7 @@ export function ProviderRegisterPage({
 
   const inviteUrl =
     typeof window !== 'undefined'
-      ? `${window.location.origin}/proveedor/registro?token=${encodeURIComponent(shareData?.token || token)}`
+      ? `${window.location.origin}/panel?token=${encodeURIComponent(shareData?.token || token)}`
       : '';
 
   if (validating && step === 1) {

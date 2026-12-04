@@ -126,6 +126,8 @@ export interface ProviderSummary {
   isPublished: boolean;
   packagesCount: number;
   additionalsCount: number;
+  minPrice?: number | null;
+  minCurrency?: string;
   createdAt: string;
 }
 

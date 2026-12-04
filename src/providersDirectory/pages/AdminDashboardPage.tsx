@@ -1,12 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
   Ban,
-  Building2,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  CheckCircle2,
   Edit3,
   Eye,
   EyeOff,
@@ -23,7 +22,6 @@ import {
   RefreshCw,
   Save,
   Search,
-  ShieldCheck,
   Sparkles,
   Trash2,
   Users,
@@ -32,22 +30,27 @@ import {
 import { directoryApi } from '../api/directoryApi';
 import { useDirectoryAuth } from '../context/DirectoryAuthContext';
 import {
-  ConfirmModal,
-  CopyButton,
-  ImageUploadField,
-  InvitationStatusLabel,
-  NEU_BTN,
-  NEU_BTN_PRIMARY,
-  NEU_CANVAS,
-  NEU_CARD,
-  NEU_CARD_SM,
-  NEU_INPUT,
-  NEU_INSET,
-  NEU_LABEL,
-  ProviderStatusLabel,
-  formatPackagePrice,
-} from '../components/NeumorphicUI';
-import { ProviderProfilePreview } from '../components/ProviderProfilePreview';
+  ED_BTN,
+  ED_BTN_ICON,
+  ED_BTN_PRIMARY,
+  ED_CARD,
+  ED_CARD_SM,
+  ED_INSET,
+  ED_INPUT,
+  ED_LABEL,
+  EditorialConfirmModal,
+  EditorialCopyButton,
+  EditorialImageUploadField,
+  EditorialInvitationStatus,
+  EditorialProviderStatus,
+  ProviderCardImage,
+  RomanticDivider,
+  catVenueCateringImg,
+  getCategoryVisual,
+  heroWeddingImg,
+} from '../components/DirectoryEditorialUI';
+import { formatPackagePrice } from '../components/NeumorphicUI';
+import { PublicProviderDetailModal } from '../components/PublicProviderDetailModal';
 import type {
   DirectoryCategory,
   DirectoryCity,
@@ -88,6 +91,7 @@ export function AdminDashboardPage({
   const [stats, setStats] = useState<DirectoryStats | null>(null);
   const [categories, setCategories] = useState<DirectoryCategory[]>([]);
   const [cities, setCities] = useState<DirectoryCity[]>([]);
+  const [showAllCategories, setShowAllCategories] = useState(false);
 
   // Providers directory filters & list
   const [providers, setProviders] = useState<ProviderSummary[]>([]);
@@ -98,7 +102,6 @@ export function AdminDashboardPage({
     totalPages: 1,
   });
   const [loadingProviders, setLoadingProviders] = useState(false);
-  const [originCityFilter, setOriginCityFilter] = useState('');
   const [coverageCityFilter, setCoverageCityFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -107,8 +110,9 @@ export function AdminDashboardPage({
   const [sortDir, setSortDir] = useState<'ASC' | 'DESC'>('DESC');
   const [page, setPage] = useState(1);
 
-  // Inspect profile modal
+  // Inspect profile modal (unified editorial PublicProviderDetailModal)
   const [inspectingProvider, setInspectingProvider] = useState<ProviderProfile | null>(null);
+  const [inspectCover, setInspectCover] = useState<string>(catVenueCateringImg);
   const [loadingInspect, setLoadingInspect] = useState(false);
 
   // Create / Edit provider modal
@@ -190,7 +194,11 @@ export function AdminDashboardPage({
 
   useEffect(() => {
     const t = tabFromPath(pathname);
-    if (pathname.startsWith('/directorio-proveedores/listado') || pathname.startsWith('/directorio-proveedores/invitaciones') || pathname === '/directorio-proveedores') {
+    if (
+      pathname.startsWith('/directorio-proveedores/listado') ||
+      pathname.startsWith('/directorio-proveedores/invitaciones') ||
+      pathname === '/directorio-proveedores'
+    ) {
       setTab(t);
     }
   }, [pathname]);
@@ -218,7 +226,6 @@ export function AdminDashboardPage({
     setLoadingProviders(true);
     try {
       const res = await directoryApi.listProviders({
-        originCityId: originCityFilter || undefined,
         coverageCityId: coverageCityFilter || undefined,
         categoryId: categoryFilter || undefined,
         status: statusFilter || undefined,
@@ -235,7 +242,7 @@ export function AdminDashboardPage({
     } finally {
       setLoadingProviders(false);
     }
-  }, [originCityFilter, coverageCityFilter, categoryFilter, statusFilter, searchFilter, sortBy, sortDir, page]);
+  }, [coverageCityFilter, categoryFilter, statusFilter, searchFilter, sortBy, sortDir, page]);
 
   const loadInvitations = useCallback(async () => {
     setLoadingInvitations(true);
@@ -273,10 +280,25 @@ export function AdminDashboardPage({
     }
   };
 
-  const openInspect = async (id: string) => {
+  const scrollToSection = (id: string) => {
+    setMobileMenuOpen(false);
+    const el = document.getElementById(id);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  const openInspect = async (id: string, fallbackVisual?: { categoryId?: string; categoryName?: string }) => {
+    const visual = getCategoryVisual(
+      fallbackVisual?.categoryId || '',
+      fallbackVisual?.categoryName || '',
+    );
+    setInspectCover(visual.coverImg);
     setLoadingInspect(true);
     try {
       const res = await directoryApi.getAdminProvider(id);
+      const pVisual = getCategoryVisual(res.provider.categoryId, res.provider.categoryName);
+      setInspectCover(pVisual.coverImg);
       setInspectingProvider(res.provider);
     } catch (err: any) {
       showToast('err', err?.message || 'No se pudo abrir el perfil.');
@@ -367,6 +389,15 @@ export function AdminDashboardPage({
     });
     setCredPassword(chars.join(''));
     setShowCredPassword(true);
+  };
+
+  const syncUpdatedProviderInState = (updated: ProviderProfile) => {
+    setEditingProvider(updated);
+    if (inspectingProvider?.id === updated.id) {
+      setInspectingProvider(updated);
+    }
+    void loadProviders();
+    void loadStatsAndCatalogs();
   };
 
   const handleSaveCredentials = async (e: React.FormEvent) => {
@@ -468,15 +499,6 @@ export function AdminDashboardPage({
     } finally {
       setSavingEditor(false);
     }
-  };
-
-  const syncUpdatedProviderInState = (updated: ProviderProfile) => {
-    setEditingProvider(updated);
-    if (inspectingProvider?.id === updated.id) {
-      setInspectingProvider(updated);
-    }
-    void loadProviders();
-    void loadStatsAndCatalogs();
   };
 
   const openNewAdmPkg = () => {
@@ -753,10 +775,45 @@ export function AdminDashboardPage({
     navigate('/directorio-proveedores');
   };
 
+  const resetFilters = () => {
+    setCategoryFilter('');
+    setCoverageCityFilter('');
+    setStatusFilter('');
+    setSearchFilter('');
+    setPage(1);
+  };
+
+  const handleSelectCategory = (catId: string) => {
+    setCategoryFilter((prev) => (prev === catId ? '' : catId));
+    setPage(1);
+    scrollToSection('admin-directorio-listado');
+  };
+
+  const handleSelectCityByName = (cityName: string) => {
+    const found = cities.find((c) => c.name.toLowerCase() === cityName.toLowerCase());
+    if (found) {
+      setCoverageCityFilter(found.id);
+      setPage(1);
+      if (tab !== 'overview' && tab !== 'providers') {
+        setTab('providers');
+      }
+      setTimeout(() => scrollToSection('admin-directorio-listado'), 80);
+    }
+  };
+
+  const visiblePopularCategories = useMemo(
+    () => (showAllCategories ? categories : categories.slice(0, 12)),
+    [categories, showAllCategories],
+  );
+
+  const hasActiveFilters = Boolean(
+    categoryFilter || coverageCityFilter || statusFilter || searchFilter.trim(),
+  );
+
   const buildInviteUrl = (token: string) =>
     typeof window !== 'undefined'
-      ? `${window.location.origin}/proveedor/registro?token=${encodeURIComponent(token)}`
-      : `/proveedor/registro?token=${encodeURIComponent(token)}`;
+      ? `${window.location.origin}/panel?token=${encodeURIComponent(token)}`
+      : `/panel?token=${encodeURIComponent(token)}`;
 
   const navItems: Array<{
     id: AdminTab;
@@ -770,69 +827,118 @@ export function AdminDashboardPage({
     { id: 'catalogs', label: 'Catálogos', path: '/directorio-proveedores', icon: FolderTree },
   ];
 
+  const popularFooterCities = ['Lima', 'Arequipa', 'Cusco', 'Trujillo', 'Piura'];
+
+  const statusTabs: Array<{ value: string; label: string }> = [
+    { value: '', label: 'Todos' },
+    { value: 'active', label: 'Activos' },
+    { value: 'pending', label: 'Pendientes' },
+    { value: 'suspended', label: 'Suspendidos' },
+    { value: 'inactive', label: 'Inactivos' },
+  ];
+
   return (
-    <div className={`${NEU_CANVAS} min-h-screen text-gray-800`}>
-      {/* Topbar */}
-      <header className="sticky top-0 z-30 bg-[#EBEBEB]/95 backdrop-blur-sm border-b border-gray-300/60">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+    <div
+      id="admin-inicio-directorio"
+      className="min-h-screen bg-[#FDF8F5] text-[#443836] flex flex-col"
+      style={{ fontFamily: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif" }}
+    >
+      {/* Top Navigation Bar (matching /proveedores 3-zone structure & casanovia.svg) */}
+      <header className="sticky top-0 z-30 bg-[#FFFDFB]/95 backdrop-blur-sm border-b border-[#EADBD5] shadow-[0_2px_12px_rgba(120,88,82,0.05)]">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-3 sm:gap-6">
+          {/* Zone 1: Official CASANOVIA SVG Logo */}
+          <button
+            type="button"
+            onClick={() => switchTab('overview', '/directorio-proveedores')}
+            className="flex items-center shrink-0 cursor-pointer py-1"
+            aria-label="CASANOVIA Administración"
+          >
+            <img
+              src="/casanovia.svg"
+              alt="Casanovia"
+              className="h-5 sm:h-6 w-auto object-contain"
+            />
+          </button>
+
+          {/* Zone 2: Clean single-line navigation links */}
+          <nav className="hidden md:flex items-center gap-6 text-xs font-semibold uppercase tracking-[0.15em]">
+            {navItems.map((item) => {
+              const active = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => switchTab(item.id, item.path)}
+                  className={`whitespace-nowrap shrink-0 cursor-pointer py-1 transition-colors border-b-2 ${
+                    active
+                      ? 'text-[#9E6C65] border-[#9E6C65]'
+                      : 'text-[#5C4F4C] border-transparent hover:text-[#9E6C65]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => navigate('/proveedores')}
+              className="text-[#5C4F4C] hover:text-[#9E6C65] transition-colors whitespace-nowrap shrink-0 cursor-pointer py-1 border-b-2 border-transparent"
+            >
+              Ver público
+            </button>
+          </nav>
+
+          {/* Zone 3: Primary CTA + compact icon controls */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => navigate('/proveedores')}
+              aria-label="Ver directorio público"
+              title="Ver directorio público"
+              className="md:hidden w-9 h-9 rounded-full border border-[#E5D5CE] bg-[#FDF8F5] text-[#5C4F4C] hover:bg-[#F4E6E2] flex items-center justify-center cursor-pointer"
+            >
+              <Eye className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={openCreateEditor}
+              className="hidden sm:inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-[#9E6C65] hover:bg-[#8A5A53] text-white text-xs font-semibold tracking-wide shadow-[0_4px_12px_rgba(158,108,101,0.28)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Nuevo proveedor</span>
+            </button>
+            <button
+              type="button"
+              onClick={openCreateEditor}
+              aria-label="Nuevo proveedor"
+              title="Nuevo proveedor"
+              className="sm:hidden w-9 h-9 rounded-full bg-[#9E6C65] hover:bg-[#8A5A53] text-white flex items-center justify-center cursor-pointer shadow-xs"
+            >
+              <Plus className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              aria-label={`Cerrar sesión (${session?.username || 'Admin'})`}
+              title="Cerrar sesión"
+              className="w-9 h-9 rounded-full border border-[#E5D5CE] bg-[#FDF8F5] text-[#5C4F4C] hover:bg-[#F4E6E2] hover:text-[#A1454A] flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
-              className={`${NEU_BTN} !p-2 lg:hidden`}
               aria-label="Abrir navegación"
+              className="md:hidden w-9 h-9 rounded-full border border-[#E5D5CE] bg-[#FDF8F5] flex items-center justify-center text-[#443836] hover:bg-[#F4E6E2] cursor-pointer"
             >
-              <Menu className="w-5 h-5" />
-            </button>
-            <div className="w-9 h-9 rounded-xl bg-[#EBEBEB] shadow-[4px_4px_8px_#d1d1d1,-4px_-4px_8px_#ffffff] flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-4 h-4 text-gray-800" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-[10px] font-bold text-gray-500 uppercase tracking-[0.22em]">
-                CASANOVIA | Directorio de Proveedores
-              </div>
-              <div className="text-sm font-bold text-gray-900 truncate">
-                Administración Central ({session?.username})
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            <button type="button" onClick={() => navigate('/proveedores')} className={`${NEU_BTN} text-xs px-3 py-2`}>
-              <Eye className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Ver /proveedores</span>
-            </button>
-            <button type="button" onClick={openCreateEditor} className={NEU_BTN_PRIMARY}>
-              <Plus className="w-4 h-4" />
-              <span className="hidden sm:inline">Registrar proveedor</span>
+              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
           </div>
         </div>
-      </header>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
-        {toast && (
-          <div
-            className={`fixed top-5 right-5 z-[80] max-w-md p-4 rounded-2xl text-sm font-semibold flex items-center justify-between gap-3 shadow-[8px_8px_18px_rgba(0,0,0,0.16)] ${
-              toast.type === 'ok'
-                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                : 'bg-rose-50 text-rose-700 border border-rose-200'
-            }`}
-          >
-            <span>{toast.text}</span>
-            <button type="button" onClick={() => setToast(null)} className="p-1 cursor-pointer shrink-0">
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
-          {/* Sidebar */}
-          <aside
-            className={`lg:col-span-3 ${
-              mobileMenuOpen ? 'block' : 'hidden lg:block'
-            } ${NEU_CARD} p-4 space-y-1.5 lg:sticky lg:top-24`}
-          >
+        {/* Mobile Drawer */}
+        {mobileMenuOpen && (
+          <div className="md:hidden border-t border-[#EADBD5] bg-[#FFFDFB] px-3 py-3 space-y-1 shadow-md">
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = tab === item.id;
@@ -841,10 +947,8 @@ export function AdminDashboardPage({
                   key={item.id}
                   type="button"
                   onClick={() => switchTab(item.id, item.path)}
-                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-semibold transition-all cursor-pointer text-left ${
-                    active
-                      ? 'bg-[#EBEBEB] text-gray-900 shadow-[inset_4px_4px_8px_#d1d1d1,inset_-4px_-4px_8px_#ffffff]'
-                      : 'text-gray-600 hover:text-gray-900 hover:bg-white/30'
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium text-left cursor-pointer ${
+                    active ? 'bg-[#F5EAE6] text-[#9E6C65]' : 'text-[#443836] hover:bg-[#FAF2EE]'
                   }`}
                 >
                   <Icon className="w-4 h-4 shrink-0" />
@@ -852,190 +956,112 @@ export function AdminDashboardPage({
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() => navigate('/proveedores')}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium text-[#443836] hover:bg-[#FAF2EE] text-left cursor-pointer"
+            >
+              <Eye className="w-4 h-4 shrink-0" />
+              <span>Ver directorio público (/proveedores)</span>
+            </button>
+          </div>
+        )}
+      </header>
 
-            <div className="pt-2 mt-2 border-t border-gray-300/60">
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-semibold text-rose-600 hover:bg-rose-50/60 transition-all cursor-pointer text-left"
-              >
-                <LogOut className="w-4 h-4 shrink-0" />
-                <span>Cerrar sesión</span>
-              </button>
-            </div>
-          </aside>
+      {/* Toast Notification */}
+      {toast && (
+        <div
+          className={`fixed top-18 right-4 z-[80] max-w-md px-4 py-3 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-between gap-3 shadow-[0_12px_28px_rgba(58,46,44,0.18)] border ${
+            toast.type === 'ok'
+              ? 'bg-[#EBF0E8] text-[#3F5239] border-[#C9D8C2]'
+              : 'bg-rose-50 text-[#A1454A] border-rose-200'
+          }`}
+        >
+          <span>{toast.text}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="Cerrar aviso"
+            className="p-1 cursor-pointer shrink-0 text-current"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
-          {/* Main Area */}
-          <main className="lg:col-span-9 space-y-6">
-            {/* TAB: RESUMEN */}
-            {tab === 'overview' && (
-              <>
-                <div className={`${NEU_CARD} p-6 sm:p-8`}>
-                  <h1
-                    className="text-2xl sm:text-3xl font-bold text-gray-900"
-                    style={{ fontFamily: "'Playfair Display', serif" }}
-                  >
-                    Resumen del Directorio
-                  </h1>
-                  <p className="text-xs text-gray-600 mt-1">
-                    Base de datos centralizada e independiente de proveedores de bodas y eventos
+      <main className="flex-1">
+        {/* DIRECTORY & OVERVIEW: EXACT SAME ON-SCREEN LOGIC AS /proveedores */}
+        {(tab === 'overview' || tab === 'providers') && (
+          <>
+            {/* Hero Banner + Search Pill + Status Controls */}
+            <section className="relative min-h-[290px] sm:min-h-[410px] flex items-center justify-center px-3 sm:px-4 pt-7 sm:pt-11 pb-12 sm:pb-18 overflow-hidden bg-[#F4E6E2]">
+              <img
+                src={heroWeddingImg}
+                alt="Administración del directorio de proveedores"
+                className="absolute inset-0 w-full h-full object-cover"
+              />
+              <div
+                className="absolute inset-0"
+                style={{
+                  background:
+                    'linear-gradient(135deg, rgba(253, 248, 245, 0.92) 0%, rgba(246, 232, 227, 0.78) 52%, rgba(235, 224, 236, 0.78) 100%)',
+                }}
+                aria-hidden="true"
+              />
+
+              <div className="relative z-10 max-w-3xl w-full mx-auto text-center space-y-4 sm:space-y-5">
+                <div className="space-y-1.5 sm:space-y-2.5">
+                  <p className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.24em] text-[#6E5B57]">
+                    Administración Central · {session?.username || 'CASANOVIA'}
                   </p>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6">
-                    {[
-                      { label: 'Total proveedores', val: stats?.totalProviders ?? 0 },
-                      { label: 'Activos', val: stats?.activeProviders ?? 0 },
-                      { label: 'Pendientes', val: stats?.pendingProviders ?? 0 },
-                      { label: 'Suspendidos', val: stats?.suspendedProviders ?? 0 },
-                      { label: 'Categorías activas', val: stats?.totalCategories ?? 0 },
-                      { label: 'Paquetes publicados', val: stats?.totalPackages ?? 0 },
-                      { label: 'Invitaciones activas', val: stats?.activeInvitations ?? 0 },
-                      { label: 'Invitaciones agotadas', val: stats?.exhaustedInvitations ?? 0 },
-                    ].map((kpi) => (
-                      <div key={kpi.label} className={`${NEU_CARD_SM} p-4`}>
-                        <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wider">
-                          {kpi.label}
-                        </div>
-                        <div className="text-2xl sm:text-3xl font-bold text-gray-900 mt-2 tabular-nums">
-                          {kpi.val}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="flex flex-wrap gap-3 mt-6 pt-5 border-t border-gray-300/60">
-                    <button
-                      type="button"
-                      onClick={() => switchTab('invitations', '/directorio-proveedores/invitaciones')}
-                      className={NEU_BTN_PRIMARY}
-                    >
-                      <Link2 className="w-4 h-4" />
-                      <span>Generar enlace de invitación</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => switchTab('providers', '/directorio-proveedores/listado')}
-                      className={NEU_BTN}
-                    >
-                      <Users className="w-4 h-4" />
-                      <span>Explorar directorio completo</span>
-                    </button>
-                  </div>
+                  <h1
+                    className="text-3xl sm:text-5xl font-semibold text-[#3A2E2C] tracking-[0.03em] leading-tight"
+                    style={{
+                      fontFamily: "'Cormorant Garamond', 'Playfair Display', serif",
+                      textWrap: 'balance',
+                    }}
+                  >
+                    {tab === 'overview'
+                      ? 'Directorio de Proveedores'
+                      : 'Listado de Proveedores'}
+                  </h1>
+                  <RomanticDivider />
+                  <p className="text-xs sm:text-base text-[#524542] max-w-xl mx-auto leading-relaxed">
+                    Filtra por ciudad de cobertura, rubro o marca, edita fichas, gestiona paquetes y configura accesos.
+                  </p>
                 </div>
 
-                {/* Últimos registros */}
-                <div className={`${NEU_CARD} p-6 sm:p-8`}>
-                  <div className="flex items-center justify-between gap-4 mb-4">
-                    <h2
-                      className="text-xl font-bold text-gray-900"
-                      style={{ fontFamily: "'Playfair Display', serif" }}
+                {/* White-Ivory Pill Search Box (identical to /proveedores) */}
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    scrollToSection('admin-directorio-listado');
+                  }}
+                  className="bg-[#FFFDFB]/95 border border-[#E7D6CF] rounded-2xl sm:rounded-full shadow-[0_12px_30px_rgba(116,84,78,0.14)] p-1.5 sm:p-2 max-w-2xl mx-auto flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5 sm:gap-0"
+                >
+                  <div className="flex items-center gap-1.5 px-2.5 sm:pl-4 sm:pr-3 sm:w-52 shrink-0 border-b sm:border-b-0 border-[#EFE2DC] pb-1 sm:pb-0">
+                    <MapPin className="w-4 h-4 text-[#9E6C65] shrink-0" strokeWidth={1.7} />
+                    <select
+                      value={coverageCityFilter}
+                      onChange={(e) => {
+                        setCoverageCityFilter(e.target.value);
+                        setPage(1);
+                      }}
+                      aria-label="Seleccionar ciudad de cobertura"
+                      className="w-full bg-transparent text-xs sm:text-sm font-medium text-[#3A2E2C] focus:outline-none py-1.5 sm:py-2 cursor-pointer"
                     >
-                      Proveedores recientes
-                    </h2>
-                    <button
-                      type="button"
-                      onClick={() => switchTab('providers', '/directorio-proveedores/listado')}
-                      className="text-xs font-bold text-gray-600 hover:text-gray-900 underline cursor-pointer"
-                    >
-                      Ver listado completo
-                    </button>
-                  </div>
-                  {providers.length === 0 ? (
-                    <div className={`${NEU_INSET} p-8 text-center text-sm text-gray-500`}>
-                      Aún no hay proveedores registrados. Genera una invitación o registra uno manualmente.
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {providers.slice(0, 6).map((p) => (
-                        <div key={p.id} className={`${NEU_CARD_SM} p-4 flex items-center justify-between gap-3`}>
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-12 h-12 rounded-xl bg-white/60 overflow-hidden flex items-center justify-center shrink-0">
-                              {p.logoUrl ? (
-                                <img src={p.logoUrl} alt={p.businessName} className="w-full h-full object-cover" />
-                              ) : (
-                                <Building2 className="w-5 h-5 text-gray-400" />
-                              )}
-                            </div>
-                            <div className="min-w-0">
-                              <div className="text-sm font-bold text-gray-900 truncate">{p.businessName}</div>
-                              <div className="text-xs text-gray-500 truncate">
-                                {p.categoryName || 'Sin categoría'} · {p.originCityName || 'Sin ciudad'}
-                              </div>
-                              <div className="mt-1 flex flex-wrap items-center gap-2">
-                                <ProviderStatusLabel status={p.status} />
-                                {p.accountId ? (
-                                  <span className="text-[11px] font-semibold text-emerald-700">
-                                    Acceso: {p.accountUsername}
-                                  </span>
-                                ) : (
-                                  <span className="text-[11px] font-semibold text-amber-700">
-                                    Sin clave configurada
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => openEditEditor(p.id, 'credentials')}
-                              className={`${NEU_BTN} text-xs px-2.5 py-2`}
-                              title="Definir usuario y clave de acceso"
-                            >
-                              <KeyRound className="w-3.5 h-3.5" />
-                              <span className="hidden sm:inline">Clave</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openEditEditor(p.id, 'packages')}
-                              className={`${NEU_BTN} text-xs px-2.5 py-2`}
-                              title="Gestionar paquetes y adicionales"
-                            >
-                              <Package className="w-3.5 h-3.5" />
-                              <span className="hidden sm:inline">Paquetes</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openInspect(p.id)}
-                              className={`${NEU_BTN} !p-2.5`}
-                              aria-label={`Ver ${p.businessName}`}
-                            >
-                              <Eye className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </div>
+                      <option value="">Todo el Perú</option>
+                      {cities.map((city) => (
+                        <option key={city.id} value={city.id}>
+                          {city.name}
+                        </option>
                       ))}
-                    </div>
-                  )}
-                </div>
-              </>
-            )}
-
-            {/* TAB: DIRECTORIO */}
-            {tab === 'providers' && (
-              <div className={`${NEU_CARD} p-6 sm:p-8 space-y-6`}>
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div>
-                    <h1
-                      className="text-2xl font-bold text-gray-900"
-                      style={{ fontFamily: "'Playfair Display', serif" }}
-                    >
-                      Listado de Proveedores
-                    </h1>
-                    <p className="text-xs text-gray-500 mt-0.5 tabular-nums">
-                      {pagination.total} {pagination.total === 1 ? 'proveedor encontrado' : 'proveedores encontrados'}
-                    </p>
+                    </select>
                   </div>
-                  <button type="button" onClick={openCreateEditor} className={NEU_BTN_PRIMARY}>
-                    <Plus className="w-4 h-4" />
-                    <span>Nuevo proveedor manual</span>
-                  </button>
-                </div>
 
-                {/* Filtros */}
-                <div className={`${NEU_INSET} p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3`}>
-                  <div className="lg:col-span-2 relative">
-                    <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-3.5 pointer-events-none" />
+                  <div className="hidden sm:block w-px h-7 bg-[#E8D8D2] shrink-0" aria-hidden="true" />
+
+                  <div className="flex-1 flex items-center gap-1.5 pl-2.5 pr-1 sm:px-3">
                     <input
                       type="text"
                       value={searchFilter}
@@ -1043,239 +1069,469 @@ export function AdminDashboardPage({
                         setSearchFilter(e.target.value);
                         setPage(1);
                       }}
-                      placeholder="Buscar por marca o contacto..."
-                      className={`${NEU_INPUT} !pl-10 !py-2.5`}
+                      placeholder="Rubro, marca o contacto..."
+                      className="flex-1 bg-transparent text-xs sm:text-sm text-[#3A2E2C] placeholder:text-[#8B7B77] focus:outline-none py-1.5 sm:py-2 min-w-0"
                     />
-                  </div>
-                  <select
-                    value={categoryFilter}
-                    onChange={(e) => {
-                      setCategoryFilter(e.target.value);
-                      setPage(1);
-                    }}
-                    className={`${NEU_INPUT} !py-2.5`}
-                    aria-label="Filtrar por categoría"
-                  >
-                    <option value="">Todas las categorías</option>
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={coverageCityFilter}
-                    onChange={(e) => {
-                      setCoverageCityFilter(e.target.value);
-                      setPage(1);
-                    }}
-                    className={`${NEU_INPUT} !py-2.5`}
-                    aria-label="Filtrar por cobertura"
-                  >
-                    <option value="">Toda cobertura geográfica</option>
-                    {cities.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        Cobertura: {c.name}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={statusFilter}
-                    onChange={(e) => {
-                      setStatusFilter(e.target.value);
-                      setPage(1);
-                    }}
-                    className={`${NEU_INPUT} !py-2.5`}
-                    aria-label="Filtrar por estado"
-                  >
-                    <option value="">Todos los estados</option>
-                    <option value="active">Activos</option>
-                    <option value="pending">Pendientes</option>
-                    <option value="suspended">Suspendidos</option>
-                    <option value="inactive">Inactivos</option>
-                  </select>
-                </div>
-
-                {/* Ciudad origen + orden */}
-                <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-gray-500 uppercase tracking-wider">Origen:</span>
-                    <select
-                      value={originCityFilter}
-                      onChange={(e) => {
-                        setOriginCityFilter(e.target.value);
-                        setPage(1);
-                      }}
-                      className={`${NEU_INPUT} !w-auto !py-1.5 !px-3 text-xs`}
-                    >
-                      <option value="">Todas las ciudades</option>
-                      {cities.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-gray-500 uppercase tracking-wider">Orden:</span>
-                    <select
-                      value={`${sortBy}:${sortDir}`}
-                      onChange={(e) => {
-                        const [sb, sd] = e.target.value.split(':') as any;
-                        setSortBy(sb);
-                        setSortDir(sd);
-                      }}
-                      className={`${NEU_INPUT} !w-auto !py-1.5 !px-3 text-xs`}
-                    >
-                      <option value="created_at:DESC">Más recientes</option>
-                      <option value="business_name:ASC">Nombre (A-Z)</option>
-                      <option value="origin_city_name:ASC">Ciudad origen (A-Z)</option>
-                      <option value="status:ASC">Estado</option>
-                    </select>
-                  </div>
-                </div>
-
-                {/* Tabla / Lista */}
-                {loadingProviders ? (
-                  <div className="py-12 text-center">
-                    <Loader2 className="w-7 h-7 animate-spin mx-auto text-gray-600" />
-                  </div>
-                ) : providers.length === 0 ? (
-                  <div className={`${NEU_INSET} p-8 text-center text-sm text-gray-500`}>
-                    No hay proveedores que coincidan con los filtros seleccionados.
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {providers.map((p) => (
-                      <div
-                        key={p.id}
-                        className={`${NEU_CARD_SM} p-4 flex flex-col md:flex-row md:items-center justify-between gap-4`}
-                      >
-                        <div className="flex items-start gap-3.5 min-w-0 flex-1">
-                          <div className="w-14 h-14 rounded-2xl bg-white/60 overflow-hidden flex items-center justify-center shrink-0">
-                            {p.logoUrl ? (
-                              <img src={p.logoUrl} alt={p.businessName} className="w-full h-full object-cover" />
-                            ) : (
-                              <Building2 className="w-6 h-6 text-gray-400" />
-                            )}
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <h3 className="text-base font-bold text-gray-900">{p.businessName}</h3>
-                              <ProviderStatusLabel status={p.status} />
-                              {p.accountId ? (
-                                <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-lg">
-                                  Acceso: {p.accountUsername}
-                                </span>
-                              ) : (
-                                <span className="text-[11px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-lg">
-                                  Sin clave configurada
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-xs text-gray-600 mt-0.5">
-                              {p.categoryName || 'Sin categoría'} · Origen: {p.originCityName || 'N/D'}
-                            </p>
-                            <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-gray-500 mt-1.5 tabular-nums">
-                              <span>Cobertura: {p.coverageCities.map((c) => c.name).join(', ') || 'Solo origen'}</span>
-                              <span>Paquetes: {p.packagesCount}</span>
-                              <span>Adicionales: {p.additionalsCount}</span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => openInspect(p.id)}
-                            className={`${NEU_BTN} text-xs px-3 py-2`}
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                            <span>Ver ficha</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openEditEditor(p.id, 'packages')}
-                            className={`${NEU_BTN} text-xs px-3 py-2`}
-                          >
-                            <Package className="w-3.5 h-3.5" />
-                            <span>Paquetes</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openEditEditor(p.id, 'credentials')}
-                            className={`${NEU_BTN} text-xs px-3 py-2`}
-                          >
-                            <KeyRound className="w-3.5 h-3.5" />
-                            <span>Acceso / Clave</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openEditEditor(p.id, 'general')}
-                            className={`${NEU_BTN} text-xs px-3 py-2`}
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                            <span>Editar</span>
-                          </button>
-                          {p.status !== 'active' ? (
-                            <button
-                              type="button"
-                              onClick={() => handleStatusChange(p.id, 'active')}
-                              className={`${NEU_BTN} text-xs px-3 py-2 text-emerald-700`}
-                            >
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              <span>Activar</span>
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => handleStatusChange(p.id, 'suspended')}
-                              className={`${NEU_BTN} text-xs px-3 py-2 text-amber-700`}
-                            >
-                              <Ban className="w-3.5 h-3.5" />
-                              <span>Suspender</span>
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setConfirmState({
-                                type: 'delete_provider',
-                                id: p.id,
-                                label: p.businessName,
-                              })
-                            }
-                            aria-label={`Eliminar ${p.businessName}`}
-                            className={`${NEU_BTN} !p-2 text-rose-600`}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {/* Paginación */}
-                {pagination.totalPages > 1 && (
-                  <div className="flex items-center justify-between pt-2">
-                    <span className="text-xs text-gray-500 tabular-nums">
-                      Página {pagination.page} de {pagination.totalPages}
-                    </span>
-                    <div className="flex items-center gap-2">
+                    {searchFilter && (
                       <button
                         type="button"
-                        disabled={page <= 1}
-                        onClick={() => setPage((p) => Math.max(1, p - 1))}
-                        className={`${NEU_BTN} !p-2`}
+                        onClick={() => {
+                          setSearchFilter('');
+                          setPage(1);
+                        }}
+                        aria-label="Limpiar búsqueda"
+                        className="w-6 h-6 rounded-full text-[#7E6F6B] hover:bg-[#F3E4DF] hover:text-[#3A2E2C] flex items-center justify-center shrink-0 cursor-pointer"
                       >
-                        <ChevronLeft className="w-4 h-4" />
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="submit"
+                      aria-label="Buscar proveedores"
+                      title="Buscar"
+                      className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#9E6C65] hover:bg-[#8A5A53] text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer shadow-xs"
+                    >
+                      <Search className="w-4 h-4" />
+                    </button>
+                  </div>
+                </form>
+
+                {/* Compact Admin Status Tabs + Sort Row */}
+                <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 pt-1">
+                  <div className="inline-flex flex-wrap items-center justify-center gap-1 p-1 rounded-full bg-[#FFFDFB]/85 border border-[#E7D6CF]">
+                    {statusTabs.map((st) => {
+                      const active = statusFilter === st.value;
+                      return (
+                        <button
+                          key={st.value || 'all'}
+                          type="button"
+                          onClick={() => {
+                            setStatusFilter(st.value);
+                            setPage(1);
+                          }}
+                          className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                            active
+                              ? 'bg-[#9E6C65] text-white'
+                              : 'text-[#5C4F4C] hover:text-[#3A2E2C]'
+                          }`}
+                        >
+                          {st.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <select
+                    value={`${sortBy}:${sortDir}`}
+                    onChange={(e) => {
+                      const [sb, sd] = e.target.value.split(':') as [typeof sortBy, typeof sortDir];
+                      setSortBy(sb);
+                      setSortDir(sd);
+                      setPage(1);
+                    }}
+                    aria-label="Ordenar proveedores"
+                    className="rounded-full bg-[#FFFDFB]/90 border border-[#E7D6CF] px-3 py-1.5 text-[11px] font-semibold text-[#443836] focus:outline-none cursor-pointer"
+                  >
+                    <option value="created_at:DESC">Más recientes</option>
+                    <option value="business_name:ASC">Nombre (A-Z)</option>
+                    <option value="origin_city_name:ASC">Ciudad origen (A-Z)</option>
+                    <option value="status:ASC">Estado</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Organic curved silk wave transition */}
+              <svg
+                viewBox="0 0 1440 70"
+                preserveAspectRatio="none"
+                className="absolute bottom-0 inset-x-0 w-full h-7 sm:h-14 pointer-events-none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M0,32 C320,76 680,4 1040,42 C1220,60 1340,46 1440,26 L1440,70 L0,70 Z"
+                  fill="#F3EEF4"
+                />
+              </svg>
+            </section>
+
+            {/* Section 1: KPIs (on Overview) + Rubros más populares */}
+            <section
+              id="admin-rubros-populares"
+              className="relative py-7 sm:py-12 px-3 sm:px-6 border-b border-[#EBDCD6]/70"
+              style={{
+                backgroundColor: '#F3EEF4',
+                backgroundImage:
+                  'radial-gradient(circle at 12% 25%, rgba(220, 206, 232, 0.55), transparent 45%), radial-gradient(circle at 88% 75%, rgba(240, 214, 208, 0.52), transparent 48%)',
+              }}
+            >
+              <div className="max-w-6xl mx-auto space-y-6 sm:space-y-9">
+                {tab === 'overview' && (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 sm:gap-3">
+                      {[
+                        { label: 'Total', val: stats?.totalProviders ?? 0 },
+                        { label: 'Activos', val: stats?.activeProviders ?? 0 },
+                        { label: 'Pendientes', val: stats?.pendingProviders ?? 0 },
+                        { label: 'Suspendidos', val: stats?.suspendedProviders ?? 0 },
+                        { label: 'Rubros', val: stats?.totalCategories ?? 0 },
+                        { label: 'Paquetes', val: stats?.totalPackages ?? 0 },
+                        { label: 'Inv. activas', val: stats?.activeInvitations ?? 0 },
+                        { label: 'Agotadas', val: stats?.exhaustedInvitations ?? 0 },
+                      ].map((kpi) => (
+                        <div
+                          key={kpi.label}
+                          className="rounded-xl bg-[#FFFDFB]/95 border border-[#E8D9D3] px-3 py-2.5 text-center shadow-[0_2px_8px_rgba(128,92,86,0.05)]"
+                        >
+                          <div className="text-[10px] font-bold text-[#6E5E5B] uppercase tracking-wider truncate">
+                            {kpi.label}
+                          </div>
+                          <div className="text-xl sm:text-2xl font-bold text-[#3A2E2C] mt-0.5 tabular-nums">
+                            {kpi.val}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3">
+                      <button
+                        type="button"
+                        onClick={() => switchTab('invitations', '/directorio-proveedores/invitaciones')}
+                        className={ED_BTN}
+                      >
+                        <Link2 className="w-3.5 h-3.5 text-[#9E6C65]" />
+                        <span>Generar invitación</span>
                       </button>
                       <button
                         type="button"
+                        onClick={() => switchTab('catalogs', '/directorio-proveedores')}
+                        className={ED_BTN}
+                      >
+                        <FolderTree className="w-3.5 h-3.5 text-[#877496]" />
+                        <span>Rubros y ciudades</span>
+                      </button>
+                      <button type="button" onClick={openCreateEditor} className={ED_BTN_PRIMARY}>
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Nuevo proveedor</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-4 sm:space-y-6">
+                  <div className="text-center">
+                    <h2
+                      className="text-2xl sm:text-4xl font-semibold text-[#3A2E2C] tracking-[0.02em]"
+                      style={{ fontFamily: "'Cormorant Garamond', 'Playfair Display', serif" }}
+                    >
+                      Rubros más populares
+                    </h2>
+                    <RomanticDivider />
+                  </div>
+
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3.5">
+                    {visiblePopularCategories.map((cat, idx) => {
+                      const visual = getCategoryVisual(cat.id, cat.name, idx);
+                      const Icon = visual.icon;
+                      const count = cat.providers_count ?? 0;
+                      const active = categoryFilter === cat.id;
+
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => handleSelectCategory(cat.id)}
+                          className={`group rounded-xl bg-[#FFFDFB]/95 px-2.5 sm:px-4 py-2 sm:py-3 flex items-center justify-between gap-1.5 sm:gap-3 border transition-all duration-200 text-left cursor-pointer ${
+                            active
+                              ? 'border-[#9E6C65] ring-1 ring-[#9E6C65]/35 shadow-[0_4px_14px_rgba(158,108,101,0.16)]'
+                              : 'border-[#E8D9D3] shadow-[0_2px_8px_rgba(128,92,86,0.05)] hover:shadow-[0_8px_18px_rgba(128,92,86,0.1)] hover:-translate-y-0.5'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+                            <span
+                              className="w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-white shrink-0 shadow-xs"
+                              style={{ backgroundColor: visual.badgeBg }}
+                            >
+                              <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" strokeWidth={1.6} />
+                            </span>
+                            <span className="text-xs sm:text-sm font-medium text-[#443836] group-hover:text-[#9E6C65] truncate transition-colors">
+                              {cat.name}
+                            </span>
+                          </div>
+                          <span className="text-[11px] sm:text-xs font-medium text-[#7A6B67] tabular-nums shrink-0">
+                            ({count})
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {(categories.length > 12 || hasActiveFilters) && (
+                    <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3">
+                      {categories.length > 12 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowAllCategories((prev) => !prev)}
+                          className={ED_BTN_PRIMARY}
+                        >
+                          {showAllCategories
+                            ? 'Mostrar menos'
+                            : `Ver todos los rubros (${categories.length})`}
+                        </button>
+                      )}
+                      {hasActiveFilters && (
+                        <button type="button" onClick={resetFilters} className={ED_BTN}>
+                          Ver todos ({stats?.totalProviders ?? pagination.total})
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* Section 2: Cards Grid (2 columns on mobile, 4 on desktop — identical visual rhythm to /proveedores) */}
+            <section id="admin-directorio-listado" className="py-7 sm:py-12 px-3 sm:px-6 bg-[#FDF8F5]">
+              <div className="max-w-6xl mx-auto space-y-5 sm:space-y-7">
+                {loadingProviders ? (
+                  <div className="bg-[#FFFDFB] rounded-xl border border-[#E8D9D3] py-16 text-center">
+                    <Loader2 className="w-7 h-7 animate-spin mx-auto text-[#9E6C65]" />
+                    <p className="text-xs font-semibold text-[#6E5E5B] mt-3 uppercase tracking-[0.18em]">
+                      Cargando proveedores...
+                    </p>
+                  </div>
+                ) : providers.length === 0 ? (
+                  <div className="bg-[#FFFDFB] rounded-xl border border-[#E8D9D3] p-8 sm:p-12 text-center space-y-3">
+                    <p className="text-xs sm:text-sm font-semibold text-[#443836]">
+                      No encontramos proveedores con los filtros aplicados.
+                    </p>
+                    <div className="flex flex-wrap justify-center gap-2">
+                      {hasActiveFilters && (
+                        <button type="button" onClick={resetFilters} className={ED_BTN}>
+                          Limpiar filtros
+                        </button>
+                      )}
+                      <button type="button" onClick={openCreateEditor} className={ED_BTN_PRIMARY}>
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Registrar proveedor</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-5 lg:gap-6">
+                    {providers.map((p, idx) => {
+                      const visual = getCategoryVisual(p.categoryId, p.categoryName, idx);
+                      const CatIcon = visual.icon;
+
+                      return (
+                        <article
+                          key={p.id}
+                          className="group bg-[#FFFDFB] rounded-xl border border-[#E8D9D3] shadow-[0_3px_12px_rgba(128,92,86,0.06)] hover:shadow-[0_12px_26px_rgba(128,92,86,0.12)] transition-all duration-200 overflow-hidden flex flex-col text-center"
+                        >
+                          {/* Clickable Upper Card Opens Inspect Ficha */}
+                          <div
+                            onClick={() => openInspect(p.id, { categoryId: p.categoryId, categoryName: p.categoryName })}
+                            className="cursor-pointer flex-1 flex flex-col"
+                          >
+                            <div className="h-24 sm:h-40 w-full relative overflow-hidden bg-[#F4E8E3]">
+                              <ProviderCardImage
+                                logoUrl={p.logoUrl}
+                                fallbackCover={visual.coverImg}
+                                alt={p.businessName}
+                              />
+                              <div
+                                className="absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-[#3D3130]/25 to-transparent"
+                                aria-hidden="true"
+                              />
+                            </div>
+
+                            <div className="-mt-5 sm:-mt-6 mx-auto relative z-10 w-9 h-9 sm:w-12 sm:h-12 rounded-full bg-[#9E6C65] border-2 sm:border-4 border-[#FFFDFB] flex items-center justify-center text-white shadow-sm">
+                              <CatIcon className="w-4 h-4 sm:w-5 sm:h-5" strokeWidth={1.6} />
+                            </div>
+
+                            <div className="px-2.5 sm:px-4 pt-1.5 sm:pt-2.5 pb-2 sm:pb-3 flex-1 flex flex-col justify-between gap-1.5">
+                              <div>
+                                <h3
+                                  className="text-[15px] sm:text-lg font-semibold text-[#3A2E2C] group-hover:text-[#9E6C65] transition-colors leading-snug line-clamp-1"
+                                  style={{ fontFamily: "'Cormorant Garamond', 'Playfair Display', serif" }}
+                                >
+                                  {p.businessName}
+                                </h3>
+                                <div className="w-5 sm:w-7 h-px bg-[#D2B4AC] mx-auto my-1 sm:my-1.5" />
+                                <p className="text-[11px] sm:text-xs text-[#5C4F4C] font-medium line-clamp-1">
+                                  {p.categoryName || 'Servicios para bodas'}
+                                </p>
+                                <p className="text-[10px] sm:text-xs text-[#7A6B67] mt-0.5 line-clamp-1">
+                                  {p.originCityName || 'Perú'}
+                                  {p.coverageCities.length > 0
+                                    ? ` · +${p.coverageCities.length}`
+                                    : ''}
+                                </p>
+                              </div>
+
+                              <div className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 text-[10px] sm:text-[11px]">
+                                <EditorialProviderStatus status={p.status} />
+                                <span aria-hidden="true" className="text-[#D2B4AC]">
+                                  ·
+                                </span>
+                                <span className="font-bold text-[#3A2E2C] tabular-nums">
+                                  {p.minPrice !== null && p.minPrice !== undefined
+                                    ? formatPackagePrice(p.minPrice, p.minCurrency || 'PEN')
+                                    : `${p.packagesCount} paq.`}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Compact Icon-Only Admin Actions */}
+                          <div className="px-2 sm:px-3 py-2 border-t border-[#F2E5DF] bg-[#FAF3EE]/45 flex flex-wrap items-center justify-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openInspect(p.id, { categoryId: p.categoryId, categoryName: p.categoryName })}
+                              aria-label={`Ver ficha de ${p.businessName}`}
+                              title="Ver ficha"
+                              className="w-7 h-7 rounded-full border border-[#E5D5CE] bg-[#FFFDFB] hover:bg-[#F3E4DF] text-[#5C4F4C] hover:text-[#3A2E2C] flex items-center justify-center transition-colors cursor-pointer"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openEditEditor(p.id, 'packages')}
+                              aria-label={`Paquetes de ${p.businessName}`}
+                              title="Gestionar paquetes"
+                              className="w-7 h-7 rounded-full border border-[#E5D5CE] bg-[#FFFDFB] hover:bg-[#F3E4DF] text-[#5C4F4C] hover:text-[#3A2E2C] flex items-center justify-center transition-colors cursor-pointer"
+                            >
+                              <Package className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openEditEditor(p.id, 'credentials')}
+                              aria-label={`Acceso y clave de ${p.businessName}`}
+                              title={p.accountId ? `Acceso: ${p.accountUsername}` : 'Sin clave configurada'}
+                              className={`w-7 h-7 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
+                                p.accountId
+                                  ? 'border-[#C9D8C2] bg-[#EBF0E8] text-[#4F6349] hover:bg-[#DFE8DA]'
+                                  : 'border-[#E5D5CE] bg-[#FFFDFB] text-[#9A6838] hover:bg-[#F3E4DF]'
+                              }`}
+                            >
+                              <KeyRound className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openEditEditor(p.id, 'general')}
+                              aria-label={`Editar ${p.businessName}`}
+                              title="Editar"
+                              className="w-7 h-7 rounded-full border border-[#E5D5CE] bg-[#FFFDFB] hover:bg-[#F3E4DF] text-[#5C4F4C] hover:text-[#3A2E2C] flex items-center justify-center transition-colors cursor-pointer"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            {p.status !== 'active' ? (
+                              <button
+                                type="button"
+                                onClick={() => handleStatusChange(p.id, 'active')}
+                                aria-label={`Activar ${p.businessName}`}
+                                title="Activar"
+                                className="w-7 h-7 rounded-full border border-[#C9D8C2] bg-[#EBF0E8] hover:bg-[#DFE8DA] text-[#4F6349] flex items-center justify-center transition-colors cursor-pointer"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleStatusChange(p.id, 'suspended')}
+                                aria-label={`Suspender ${p.businessName}`}
+                                title="Suspender"
+                                className="w-7 h-7 rounded-full border border-[#E7D3BE] bg-[#FAF2E8] hover:bg-[#F3E4D2] text-[#9A6838] flex items-center justify-center transition-colors cursor-pointer"
+                              >
+                                <Ban className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setConfirmState({
+                                  type: 'delete_provider',
+                                  id: p.id,
+                                  label: p.businessName,
+                                })
+                              }
+                              aria-label={`Eliminar ${p.businessName}`}
+                              title="Eliminar"
+                              className="w-7 h-7 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[#A1454A] flex items-center justify-center transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Compact Icon Pagination (identical to /proveedores) */}
+                {pagination.totalPages > 1 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <span className="text-[11px] sm:text-xs font-medium text-[#6E5E5B] tabular-nums">
+                      Pág. {pagination.page}/{pagination.totalPages} ({pagination.total})
+                    </span>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={page <= 1}
+                        onClick={() => {
+                          setPage((p) => Math.max(1, p - 1));
+                          scrollToSection('admin-directorio-listado');
+                        }}
+                        aria-label="Página anterior"
+                        title="Página anterior"
+                        className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-[#E5D5CE] bg-[#FFFDFB] text-[#443836] hover:bg-[#F4E6E2] disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center cursor-pointer"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+
+                      {Array.from({ length: pagination.totalPages }, (_, i) => i + 1)
+                        .filter(
+                          (pNum) =>
+                            pNum === 1 ||
+                            pNum === pagination.totalPages ||
+                            Math.abs(pNum - page) <= 1,
+                        )
+                        .map((pNum, index, arr) => {
+                          const prev = arr[index - 1];
+                          const showEllipsis = prev && pNum - prev > 1;
+                          return (
+                            <React.Fragment key={pNum}>
+                              {showEllipsis && (
+                                <span className="px-1 text-xs text-[#7A6B67]">...</span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPage(pNum);
+                                  scrollToSection('admin-directorio-listado');
+                                }}
+                                className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full text-xs font-bold tabular-nums transition-colors cursor-pointer ${
+                                  pNum === page
+                                    ? 'bg-[#9E6C65] text-white shadow-xs'
+                                    : 'border border-[#E5D5CE] bg-[#FFFDFB] text-[#443836] hover:bg-[#F4E6E2]'
+                                }`}
+                              >
+                                {pNum}
+                              </button>
+                            </React.Fragment>
+                          );
+                        })}
+
+                      <button
+                        type="button"
                         disabled={page >= pagination.totalPages}
-                        onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
-                        className={`${NEU_BTN} !p-2`}
+                        onClick={() => {
+                          setPage((p) => Math.min(pagination.totalPages, p + 1));
+                          scrollToSection('admin-directorio-listado');
+                        }}
+                        aria-label="Página siguiente"
+                        title="Página siguiente"
+                        className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-[#E5D5CE] bg-[#FFFDFB] text-[#443836] hover:bg-[#F4E6E2] disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center cursor-pointer"
                       >
                         <ChevronRight className="w-4 h-4" />
                       </button>
@@ -1283,182 +1539,207 @@ export function AdminDashboardPage({
                   </div>
                 )}
               </div>
-            )}
+            </section>
+          </>
+        )}
 
-            {/* TAB: INVITACIONES */}
-            {tab === 'invitations' && (
-              <div className="space-y-6">
-                <form onSubmit={handleCreateInvitation} className={`${NEU_CARD} p-6 sm:p-8 space-y-4`}>
-                  <div>
-                    <h1
-                      className="text-2xl font-bold text-gray-900"
-                      style={{ fontFamily: "'Playfair Display', serif" }}
-                    >
-                      Generar enlace de invitación
-                    </h1>
-                    <p className="text-xs text-gray-600 mt-1">
-                      Cada enlace único permite un máximo estricto de 3 registros de proveedores y se agota automáticamente al completar el tercero.
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
-                    <div className="sm:col-span-2">
-                      <label htmlFor="inv-notes" className={NEU_LABEL}>
-                        Nota o campaña (opcional)
-                      </label>
-                      <input
-                        id="inv-notes"
-                        type="text"
-                        value={invNotes}
-                        onChange={(e) => setInvNotes(e.target.value)}
-                        placeholder="ej. Invitación fotógrafos Lima"
-                        className={NEU_INPUT}
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="inv-exp" className={NEU_LABEL}>
-                        Vigencia en días (opcional)
-                      </label>
-                      <input
-                        id="inv-exp"
-                        type="number"
-                        min="1"
-                        value={invExpiryDays}
-                        onChange={(e) => setInvExpiryDays(e.target.value)}
-                        placeholder="Sin vencimiento"
-                        className={NEU_INPUT}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex justify-end">
-                    <button type="submit" disabled={creatingInv} className={NEU_BTN_PRIMARY}>
-                      {creatingInv ? <Loader2 className="w-4 h-4 animate-spin" /> : <Link2 className="w-4 h-4" />}
-                      <span>Generar enlace de 3 cupos</span>
-                    </button>
-                  </div>
-                </form>
-
-                <div className={`${NEU_CARD} p-6 sm:p-8 space-y-4`}>
-                  <h2
-                    className="text-xl font-bold text-gray-900"
-                    style={{ fontFamily: "'Playfair Display', serif" }}
-                  >
-                    Historial y trazabilidad de invitaciones
-                  </h2>
-
-                  {loadingInvitations ? (
-                    <div className="py-10 text-center">
-                      <Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-600" />
-                    </div>
-                  ) : invitations.length === 0 ? (
-                    <div className={`${NEU_INSET} p-6 text-center text-sm text-gray-500`}>
-                      No hay invitaciones emitidas todavía.
-                    </div>
-                  ) : (
-                    <div className="space-y-4">
-                      {invitations.map((inv) => {
-                        const url = buildInviteUrl(inv.token);
-                        const regList = inv.registeredProviders || [];
-                        return (
-                          <div key={inv.id} className={`${NEU_CARD_SM} p-5 space-y-3`}>
-                            <div className="flex flex-wrap items-center justify-between gap-3">
-                              <div className="flex flex-wrap items-center gap-2.5">
-                                <span className="font-mono text-sm font-bold text-gray-900">
-                                  {inv.code}
-                                </span>
-                                <InvitationStatusLabel status={inv.status} />
-                                <span className="text-xs font-bold text-gray-700 tabular-nums">
-                                  Usados: {inv.usedCount}/{inv.maxUses} · Disponibles: {inv.remainingUses}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-2">
-                                {inv.status === 'active' && inv.remainingUses > 0 && (
-                                  <>
-                                    <CopyButton text={url} label="Copiar enlace" />
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setConfirmState({
-                                          type: 'revoke_invitation',
-                                          id: inv.id,
-                                          label: inv.code,
-                                        })
-                                      }
-                                      className={`${NEU_BTN} text-xs px-3 py-2 text-rose-600`}
-                                    >
-                                      Revocar
-                                    </button>
-                                  </>
-                                )}
-                              </div>
-                            </div>
-
-                            {inv.notes && (
-                              <p className="text-xs text-gray-600">Nota: {inv.notes}</p>
-                            )}
-
-                            <div className={`${NEU_INSET} p-3 text-xs font-mono text-gray-700 break-all`}>
-                              {url}
-                            </div>
-
-                            {regList.length > 0 && (
-                              <div className="pt-2">
-                                <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1.5">
-                                  Proveedores registrados con este enlace ({regList.length})
-                                </div>
-                                <div className="flex flex-wrap gap-2">
-                                  {regList.map((rp) => (
-                                    <button
-                                      key={rp.id}
-                                      type="button"
-                                      onClick={() => openInspect(rp.id)}
-                                      className="px-3 py-1.5 rounded-xl bg-white/70 hover:bg-white text-xs font-semibold text-gray-800 cursor-pointer transition-all"
-                                    >
-                                      {rp.business_name} ({rp.email})
-                                    </button>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
+        {/* TAB: INVITACIONES */}
+        {tab === 'invitations' && (
+          <section className="py-8 sm:py-12 px-3 sm:px-6 bg-[#FDF8F5]">
+            <div className="max-w-5xl mx-auto space-y-6">
+              <div className="text-center space-y-2">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[#6E5B57]">
+                  Invitaciones y cupos
+                </p>
+                <h1
+                  className="text-3xl sm:text-4xl font-semibold text-[#3A2E2C]"
+                  style={{ fontFamily: "'Cormorant Garamond', 'Playfair Display', serif" }}
+                >
+                  Enlaces de Registro de Proveedores
+                </h1>
+                <RomanticDivider />
+                <p className="text-xs sm:text-sm text-[#524441] max-w-xl mx-auto">
+                  Cada enlace único habilita hasta 3 registros independientes y se agota automáticamente al completar el tercero.
+                </p>
               </div>
-            )}
 
-            {/* TAB: CATÁLOGOS */}
-            {tab === 'catalogs' && (
+              <form onSubmit={handleCreateInvitation} className={`${ED_CARD} p-5 sm:p-7 space-y-4`}>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 items-end">
+                  <div className="sm:col-span-2">
+                    <label htmlFor="inv-notes" className={ED_LABEL}>
+                      Nota o campaña (opcional)
+                    </label>
+                    <input
+                      id="inv-notes"
+                      type="text"
+                      value={invNotes}
+                      onChange={(e) => setInvNotes(e.target.value)}
+                      placeholder="ej. Invitación fotógrafos Lima"
+                      className={ED_INPUT}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="inv-exp" className={ED_LABEL}>
+                      Vigencia en días (opcional)
+                    </label>
+                    <input
+                      id="inv-exp"
+                      type="number"
+                      min="1"
+                      value={invExpiryDays}
+                      onChange={(e) => setInvExpiryDays(e.target.value)}
+                      placeholder="Sin vencimiento"
+                      className={ED_INPUT}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end">
+                  <button type="submit" disabled={creatingInv} className={ED_BTN_PRIMARY}>
+                    {creatingInv ? <Loader2 className="w-4 h-4 animate-spin" /> : <Link2 className="w-4 h-4" />}
+                    <span>Generar enlace de 3 cupos</span>
+                  </button>
+                </div>
+              </form>
+
+              <div className={`${ED_CARD} p-5 sm:p-7 space-y-4`}>
+                <h2
+                  className="text-2xl font-semibold text-[#3A2E2C]"
+                  style={{ fontFamily: "'Cormorant Garamond', 'Playfair Display', serif" }}
+                >
+                  Historial y trazabilidad
+                </h2>
+
+                {loadingInvitations ? (
+                  <div className="py-10 text-center">
+                    <Loader2 className="w-6 h-6 animate-spin mx-auto text-[#9E6C65]" />
+                  </div>
+                ) : invitations.length === 0 ? (
+                  <div className={`${ED_INSET} p-6 text-center text-sm text-[#6E5E5B]`}>
+                    No hay invitaciones emitidas todavía.
+                  </div>
+                ) : (
+                  <div className="space-y-3.5">
+                    {invitations.map((inv) => {
+                      const url = buildInviteUrl(inv.token);
+                      const regList = inv.registeredProviders || [];
+                      return (
+                        <div key={inv.id} className={`${ED_CARD_SM} p-4 sm:p-5 space-y-3`}>
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                              <span className="font-mono text-sm font-bold text-[#3A2E2C]">
+                                {inv.code}
+                              </span>
+                              <span aria-hidden="true" className="text-[#D2B4AC]">·</span>
+                              <EditorialInvitationStatus status={inv.status} />
+                              <span aria-hidden="true" className="text-[#D2B4AC]">·</span>
+                              <span className="font-semibold text-[#5C4F4C] tabular-nums">
+                                Usados {inv.usedCount}/{inv.maxUses} · Disponibles {inv.remainingUses}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              {inv.status === 'active' && inv.remainingUses > 0 && (
+                                <>
+                                  <EditorialCopyButton text={url} label="Copiar" />
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setConfirmState({
+                                        type: 'revoke_invitation',
+                                        id: inv.id,
+                                        label: inv.code,
+                                      })
+                                    }
+                                    className={`${ED_BTN} !px-3.5 !py-1.5 text-xs text-[#A1454A] hover:bg-rose-50`}
+                                  >
+                                    Revocar
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+
+                          {inv.notes && (
+                            <p className="text-xs text-[#524441]">Nota: {inv.notes}</p>
+                          )}
+
+                          <div className={`${ED_INSET} px-3.5 py-2.5 text-xs font-mono text-[#524441] break-all`}>
+                            {url}
+                          </div>
+
+                          {regList.length > 0 && (
+                            <div className="pt-1">
+                              <div className="text-[11px] font-bold text-[#6E5E5B] uppercase tracking-wider mb-1.5">
+                                Proveedores registrados ({regList.length})
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {regList.map((rp) => (
+                                  <button
+                                    key={rp.id}
+                                    type="button"
+                                    onClick={() => openInspect(rp.id)}
+                                    className="px-3 py-1.5 rounded-full border border-[#E5D5CE] bg-[#FAF3EE] hover:bg-[#F3E4DF] text-xs font-semibold text-[#3A2E2C] cursor-pointer transition-colors"
+                                  >
+                                    {rp.business_name} ({rp.email})
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* TAB: CATÁLOGOS */}
+        {tab === 'catalogs' && (
+          <section className="py-8 sm:py-12 px-3 sm:px-6 bg-[#FDF8F5]">
+            <div className="max-w-6xl mx-auto space-y-6">
+              <div className="text-center space-y-2">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[#6E5B57]">
+                  Catálogos maestros
+                </p>
+                <h1
+                  className="text-3xl sm:text-4xl font-semibold text-[#3A2E2C]"
+                  style={{ fontFamily: "'Cormorant Garamond', 'Playfair Display', serif" }}
+                >
+                  Rubros y Ciudades del Perú
+                </h1>
+                <RomanticDivider />
+              </div>
+
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
                 {/* Categorías */}
-                <div className={`${NEU_CARD} p-6 space-y-5`}>
+                <div className={`${ED_CARD} p-5 sm:p-6 space-y-5`}>
                   <div>
                     <h2
-                      className="text-xl font-bold text-gray-900"
-                      style={{ fontFamily: "'Playfair Display', serif" }}
+                      className="text-2xl font-semibold text-[#3A2E2C]"
+                      style={{ fontFamily: "'Cormorant Garamond', 'Playfair Display', serif" }}
                     >
-                      Categorías de servicios
+                      Rubros de servicios
                     </h2>
-                    <p className="text-xs text-gray-500 mt-0.5">
-                      Administra las categorías disponibles para proveedores
+                    <p className="text-xs text-[#6E5E5B] mt-0.5">
+                      Administra las categorías visibles en el directorio
                     </p>
                   </div>
 
-                  <form onSubmit={handleSaveCategory} className={`${NEU_INSET} p-4 space-y-3`}>
+                  <form onSubmit={handleSaveCategory} className={`${ED_INSET} p-4 space-y-3`}>
                     <div>
-                      <label htmlFor="cat-name" className={NEU_LABEL}>
-                        {catEditId ? 'Editar categoría' : 'Nueva categoría'}
+                      <label htmlFor="cat-name" className={ED_LABEL}>
+                        {catEditId ? 'Editar rubro' : 'Nuevo rubro'}
                       </label>
                       <input
                         id="cat-name"
                         type="text"
                         value={catName}
                         onChange={(e) => setCatName(e.target.value)}
-                        placeholder="Nombre de categoría"
-                        className={NEU_INPUT}
+                        placeholder="Nombre del rubro"
+                        className={ED_INPUT}
                         required
                       />
                     </div>
@@ -1468,18 +1749,18 @@ export function AdminDashboardPage({
                         value={catDesc}
                         onChange={(e) => setCatDesc(e.target.value)}
                         placeholder="Descripción breve (opcional)"
-                        className={NEU_INPUT}
+                        className={ED_INPUT}
                       />
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <label className="inline-flex items-center gap-2 text-xs font-semibold text-gray-700 cursor-pointer">
+                      <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#443836] cursor-pointer">
                         <input
                           type="checkbox"
                           checked={catActive}
                           onChange={(e) => setCatActive(e.target.checked)}
-                          className="w-4 h-4 accent-gray-900"
+                          className="w-4 h-4 accent-[#9E6C65]"
                         />
-                        <span>Activa</span>
+                        <span>Activo</span>
                       </label>
                       <div className="flex gap-2">
                         {catEditId && (
@@ -1491,12 +1772,12 @@ export function AdminDashboardPage({
                               setCatDesc('');
                               setCatActive(true);
                             }}
-                            className={NEU_BTN}
+                            className={ED_BTN}
                           >
                             Cancelar
                           </button>
                         )}
-                        <button type="submit" disabled={savingCat} className={NEU_BTN_PRIMARY}>
+                        <button type="submit" disabled={savingCat} className={ED_BTN_PRIMARY}>
                           {savingCat ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
                           <span>{catEditId ? 'Actualizar' : 'Agregar'}</span>
                         </button>
@@ -1505,54 +1786,71 @@ export function AdminDashboardPage({
                   </form>
 
                   <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
-                    {categories.map((c) => (
-                      <div key={c.id} className={`${NEU_CARD_SM} p-3 flex items-center justify-between gap-2`}>
-                        <div className="min-w-0">
-                          <div className="text-sm font-bold text-gray-900 truncate">
-                            {c.name}{' '}
-                            {!c.is_active && (
-                              <span className="text-[11px] font-semibold text-gray-500">(Inactiva)</span>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-gray-500 tabular-nums">
-                            {c.providers_count ?? 0} proveedores
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCatEditId(c.id);
-                            setCatName(c.name);
-                            setCatDesc(c.description || '');
-                            setCatActive(Boolean(c.is_active));
-                          }}
-                          className={`${NEU_BTN} text-xs px-3 py-1.5`}
+                    {categories.map((c, idx) => {
+                      const visual = getCategoryVisual(c.id, c.name, idx);
+                      const Icon = visual.icon;
+                      return (
+                        <div
+                          key={c.id}
+                          className={`${ED_CARD_SM} p-3 flex items-center justify-between gap-3`}
                         >
-                          Editar
-                        </button>
-                      </div>
-                    ))}
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className="w-8 h-8 rounded-full flex items-center justify-center text-white shrink-0"
+                              style={{ backgroundColor: visual.badgeBg }}
+                            >
+                              <Icon className="w-4 h-4" strokeWidth={1.6} />
+                            </span>
+                            <div className="min-w-0">
+                              <div className="text-sm font-semibold text-[#3A2E2C] truncate">
+                                {c.name}{' '}
+                                {!c.is_active && (
+                                  <span className="text-[11px] font-medium text-[#7A6B67]">(Inactivo)</span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-[#6E5E5B] tabular-nums">
+                                {c.providers_count ?? 0} proveedores
+                              </div>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCatEditId(c.id);
+                              setCatName(c.name);
+                              setCatDesc(c.description || '');
+                              setCatActive(Boolean(c.is_active));
+                            }}
+                            aria-label={`Editar ${c.name}`}
+                            title="Editar rubro"
+                            className={ED_BTN_ICON}
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
 
                 {/* Ciudades */}
-                <div className={`${NEU_CARD} p-6 space-y-5`}>
+                <div className={`${ED_CARD} p-5 sm:p-6 space-y-5`}>
                   <div>
                     <h2
-                      className="text-xl font-bold text-gray-900"
-                      style={{ fontFamily: "'Playfair Display', serif" }}
+                      className="text-2xl font-semibold text-[#3A2E2C]"
+                      style={{ fontFamily: "'Cormorant Garamond', 'Playfair Display', serif" }}
                     >
-                      Ciudades y zonas de cobertura
+                      Capitales regionales y cobertura
                     </h2>
-                    <p className="text-xs text-gray-500 mt-0.5">
-                      Catálogo controlado para evitar duplicados o errores ortográficos
+                    <p className="text-xs text-[#6E5E5B] mt-0.5">
+                      Catálogo unificado para ciudad de origen y cobertura geográfica
                     </p>
                   </div>
 
-                  <form onSubmit={handleAddCity} className={`${NEU_INSET} p-4 space-y-3`}>
+                  <form onSubmit={handleAddCity} className={`${ED_INSET} p-4 space-y-3`}>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label htmlFor="city-name" className={NEU_LABEL}>
+                        <label htmlFor="city-name" className={ED_LABEL}>
                           Nueva ciudad *
                         </label>
                         <input
@@ -1561,12 +1859,12 @@ export function AdminDashboardPage({
                           value={newCityName}
                           onChange={(e) => setNewCityName(e.target.value)}
                           placeholder="ej. Urubamba"
-                          className={NEU_INPUT}
+                          className={ED_INPUT}
                           required
                         />
                       </div>
                       <div>
-                        <label htmlFor="city-region" className={NEU_LABEL}>
+                        <label htmlFor="city-region" className={ED_LABEL}>
                           Región / Departamento
                         </label>
                         <input
@@ -1575,389 +1873,730 @@ export function AdminDashboardPage({
                           value={newCityRegion}
                           onChange={(e) => setNewCityRegion(e.target.value)}
                           placeholder="ej. Cusco"
-                          className={NEU_INPUT}
+                          className={ED_INPUT}
                         />
                       </div>
                     </div>
                     <div className="flex justify-end">
-                      <button type="submit" disabled={savingCity} className={NEU_BTN_PRIMARY}>
+                      <button type="submit" disabled={savingCity} className={ED_BTN_PRIMARY}>
                         {savingCity ? <Loader2 className="w-4 h-4 animate-spin" /> : <MapPin className="w-4 h-4" />}
                         <span>Agregar ciudad</span>
                       </button>
                     </div>
                   </form>
 
-                  <div className="flex flex-wrap gap-2">
+                  <div className="grid grid-cols-2 gap-2">
                     {cities
                       .filter((c) => c.is_active !== 0 && c.is_active !== false)
                       .map((c) => (
-                        <span
+                        <div
                           key={c.id}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EBEBEB] shadow-[4px_4px_8px_#d1d1d1,-4px_-4px_8px_#ffffff] text-xs font-semibold text-gray-800"
+                          className="rounded-xl border border-[#E8D9D3] bg-[#FFFDFB] px-3 py-2 flex items-center gap-2 text-xs text-[#3A2E2C]"
                         >
-                          <MapPin className="w-3.5 h-3.5 text-gray-500" />
-                          <span>{c.name}</span>
-                          {c.region && <span className="text-[11px] font-normal text-gray-500">· {c.region}</span>}
-                        </span>
+                          <MapPin className="w-3.5 h-3.5 text-[#9E6C65] shrink-0" />
+                          <span className="font-semibold truncate">{c.name}</span>
+                          {c.region && (
+                            <span className="text-[11px] text-[#7A6B67] truncate hidden sm:inline">
+                              · {c.region}
+                            </span>
+                          )}
+                        </div>
                       ))}
                   </div>
                 </div>
               </div>
-            )}
-          </main>
-        </div>
-      </div>
+            </div>
+          </section>
+        )}
+      </main>
 
-      {/* Modal Inspeccionar Ficha Completa */}
-      {(inspectingProvider || loadingInspect) && (
-        <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs overflow-y-auto p-4 sm:p-6">
-          <div className="max-w-4xl mx-auto my-6">
-            <div className={`${NEU_CARD} p-5 sm:p-7 space-y-5`}>
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-gray-300/60">
-                <div className="text-xs font-bold text-gray-500 uppercase tracking-wider">
-                  Ficha completa del proveedor
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {inspectingProvider && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const pid = inspectingProvider.id;
-                          setInspectingProvider(null);
-                          void openEditEditor(pid, 'credentials');
-                        }}
-                        className={`${NEU_BTN} text-xs px-3 py-1.5`}
-                      >
-                        <KeyRound className="w-3.5 h-3.5" />
-                        <span>Acceso / Clave</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const pid = inspectingProvider.id;
-                          setInspectingProvider(null);
-                          void openEditEditor(pid, 'packages');
-                        }}
-                        className={`${NEU_BTN_PRIMARY} text-xs px-3 py-1.5`}
-                      >
-                        <Package className="w-3.5 h-3.5" />
-                        <span>Gestionar paquetes y adicionales</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleStatusChange(inspectingProvider.id, 'active')}
-                        className={`${NEU_BTN} text-xs px-3 py-1.5 text-emerald-700`}
-                      >
-                        Activar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleStatusChange(inspectingProvider.id, 'suspended')}
-                        className={`${NEU_BTN} text-xs px-3 py-1.5 text-amber-700`}
-                      >
-                        Suspender
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleStatusChange(inspectingProvider.id, 'inactive')}
-                        className={`${NEU_BTN} text-xs px-3 py-1.5 text-gray-600`}
-                      >
-                        Desactivar
-                      </button>
-                    </>
-                  )}
+      {/* High-Contrast Espresso-Plum Footer (identical to /proveedores) */}
+      <footer className="bg-[#2B2120] text-[#EFE5E1]">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12 grid grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-8 text-xs sm:text-sm">
+          <div className="col-span-2 lg:col-span-1 space-y-2.5">
+            <img
+              src="/casanovia.svg"
+              alt="Casanovia"
+              className="h-4 w-auto object-contain brightness-0 invert opacity-95"
+            />
+            <p className="text-xs text-[#E7DAD5] leading-relaxed">
+              Panel administrativo del directorio público de proveedores especializados en bodas y celebraciones en el Perú.
+            </p>
+          </div>
+
+          <div className="space-y-2.5">
+            <h4 className="text-xs font-bold uppercase tracking-[0.16em] text-[#FFFDFB]">
+              Gestión
+            </h4>
+            <ul className="space-y-1.5 text-xs">
+              <li>
+                <button
+                  type="button"
+                  onClick={() => switchTab('overview', '/directorio-proveedores')}
+                  className="text-[#EFE5E1] hover:text-white transition-colors cursor-pointer text-left"
+                >
+                  Resumen
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => switchTab('providers', '/directorio-proveedores/listado')}
+                  className="text-[#EFE5E1] hover:text-white transition-colors cursor-pointer text-left"
+                >
+                  Listado completo
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => switchTab('invitations', '/directorio-proveedores/invitaciones')}
+                  className="text-[#EFE5E1] hover:text-white transition-colors cursor-pointer text-left"
+                >
+                  Invitaciones
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => switchTab('catalogs', '/directorio-proveedores')}
+                  className="text-[#EFE5E1] hover:text-white transition-colors cursor-pointer text-left"
+                >
+                  Catálogos
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => navigate('/proveedores')}
+                  className="text-[#EFE5E1] hover:text-white transition-colors cursor-pointer text-left"
+                >
+                  Directorio público
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          <div className="space-y-2.5">
+            <h4 className="text-xs font-bold uppercase tracking-[0.16em] text-[#FFFDFB]">
+              Ciudades
+            </h4>
+            <ul className="space-y-1.5 text-xs">
+              {popularFooterCities.map((cityName) => (
+                <li key={cityName}>
                   <button
                     type="button"
-                    onClick={() => setInspectingProvider(null)}
-                    className={`${NEU_BTN} !p-2`}
-                    aria-label="Cerrar ficha"
+                    onClick={() => handleSelectCityByName(cityName)}
+                    className="text-[#EFE5E1] hover:text-white transition-colors cursor-pointer text-left"
                   >
-                    <X className="w-4 h-4" />
+                    {cityName}
                   </button>
-                </div>
-              </div>
+                </li>
+              ))}
+            </ul>
+          </div>
 
-              {loadingInspect ? (
-                <div className="py-12 text-center">
-                  <Loader2 className="w-8 h-8 animate-spin mx-auto text-gray-700" />
-                </div>
-              ) : inspectingProvider ? (
-                <ProviderProfilePreview provider={inspectingProvider} showAllUnpublished />
-              ) : null}
-            </div>
+          <div className="col-span-2 lg:col-span-1 space-y-2.5">
+            <h4 className="text-xs font-bold uppercase tracking-[0.16em] text-[#FFFDFB]">
+              Registro directo
+            </h4>
+            <p className="text-xs text-[#E7DAD5] leading-relaxed">
+              Agrega un proveedor manualmente con sus paquetes, cobertura y credenciales de acceso.
+            </p>
+            <button
+              type="button"
+              onClick={openCreateEditor}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#9E6C65] hover:bg-[#8A5A53] text-white text-xs font-semibold transition-colors cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Nuevo proveedor</span>
+            </button>
           </div>
         </div>
-      )}
 
-      {/* Modal Crear / Editar Proveedor Manual (Perfil + Paquetes + Adicionales) */}
+        <div className="bg-[#201817] border-t border-white/10 py-3.5 px-4 sm:px-6">
+          <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-1.5 text-xs text-[#E4D6D1]">
+            <span>© 2026 CASANOVIA · Administración del Directorio.</span>
+            <span>Cobertura en las 26 regiones del Perú.</span>
+          </div>
+        </div>
+      </footer>
+
+      {/* Modal Inspeccionar Ficha Completa (Exact same modal design as /proveedores + admin action bar) */}
+      <PublicProviderDetailModal
+        provider={inspectingProvider}
+        loading={loadingInspect}
+        fallbackCover={inspectCover}
+        onClose={() => setInspectingProvider(null)}
+        showAllUnpublished
+        adminActions={
+          inspectingProvider ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const pid = inspectingProvider.id;
+                  setInspectingProvider(null);
+                  void openEditEditor(pid, 'credentials');
+                }}
+                aria-label="Acceso y clave"
+                title="Acceso / Clave"
+                className={ED_BTN_ICON}
+              >
+                <KeyRound className="w-3.5 h-3.5 text-[#9E6C65]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const pid = inspectingProvider.id;
+                  setInspectingProvider(null);
+                  void openEditEditor(pid, 'packages');
+                }}
+                aria-label="Gestionar paquetes"
+                title="Gestionar paquetes"
+                className={ED_BTN_ICON}
+              >
+                <Package className="w-3.5 h-3.5 text-[#9E6C65]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const pid = inspectingProvider.id;
+                  setInspectingProvider(null);
+                  void openEditEditor(pid, 'general');
+                }}
+                aria-label="Editar perfil"
+                title="Editar perfil"
+                className={ED_BTN_ICON}
+              >
+                <Edit3 className="w-3.5 h-3.5 text-[#5C4F4C]" />
+              </button>
+              {inspectingProvider.status !== 'active' ? (
+                <button
+                  type="button"
+                  onClick={() => handleStatusChange(inspectingProvider.id, 'active')}
+                  className="px-3 py-1.5 rounded-full border border-[#C9D8C2] bg-[#EBF0E8] hover:bg-[#DFE8DA] text-[#4F6349] text-xs font-semibold cursor-pointer"
+                >
+                  Activar
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => handleStatusChange(inspectingProvider.id, 'suspended')}
+                  className="px-3 py-1.5 rounded-full border border-[#E7D3BE] bg-[#FAF2E8] hover:bg-[#F3E4D2] text-[#9A6838] text-xs font-semibold cursor-pointer"
+                >
+                  Suspender
+                </button>
+              )}
+            </div>
+          ) : undefined
+        }
+      />
+
+      {/* Modal Crear / Editar Proveedor Manual (Perfil + Paquetes + Adicionales + Credenciales) */}
       {editorOpen && (
-        <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs overflow-y-auto p-4 sm:p-6">
-          <div className="max-w-4xl mx-auto my-6">
-            <div className={`${NEU_CARD} p-6 sm:p-8 space-y-5`}>
-              <div className="flex items-center justify-between pb-3 border-b border-gray-300/60 gap-3">
-                <div>
+        <div
+          className="fixed inset-0 z-50 bg-[#3B302F]/55 backdrop-blur-xs overflow-y-auto p-2.5 sm:p-6"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setEditorOpen(false);
+          }}
+        >
+          <div className="max-w-4xl mx-auto my-2 sm:my-6">
+            <div className={`${ED_CARD} overflow-hidden`}>
+              {/* Cabecera Modal Editor */}
+              <div className="flex items-center justify-between px-4 sm:px-7 py-3.5 sm:py-4 border-b border-[#EBDCD6] bg-[#FAF2EE]/75 gap-3">
+                <div className="min-w-0">
                   <h2
-                    className="text-2xl font-bold text-gray-900"
-                    style={{ fontFamily: "'Playfair Display', serif" }}
+                    className="text-2xl sm:text-3xl font-semibold text-[#3A2E2C] truncate"
+                    style={{ fontFamily: "'Cormorant Garamond', 'Playfair Display', serif" }}
                   >
                     {editingId
                       ? editingProvider?.businessName || 'Editar proveedor'
                       : 'Registrar proveedor manualmente'}
                   </h2>
-                  <p className="text-xs text-gray-500 mt-0.5">
+                  <p className="text-xs text-[#6E5E5B]">
                     {editingId
-                      ? 'Administra datos generales, paquetes comerciales y servicios adicionales'
+                      ? 'Administra perfil, cobertura, paquetes, adicionales y acceso'
                       : 'Paso 1: Guarda los datos base para habilitar paquetes y adicionales'}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setEditorOpen(false)}
-                  className={`${NEU_BTN} !p-2 shrink-0`}
+                  className={`${ED_BTN_ICON} !w-9 !h-9`}
                   aria-label="Cerrar editor"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              {/* Pestañas del editor */}
-              <div className={`${NEU_INSET} p-1.5 flex flex-wrap gap-2`}>
-                <button
-                  type="button"
-                  onClick={() => setEditorTab('general')}
-                  className={`flex-1 min-w-[140px] px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                    editorTab === 'general'
-                      ? 'bg-[#EBEBEB] text-gray-900 shadow-[4px_4px_8px_#d1d1d1,-4px_-4px_8px_#ffffff]'
-                      : 'text-gray-500 hover:text-gray-800'
-                  }`}
-                >
-                  1. Perfil y cobertura
-                </button>
-                <button
-                  type="button"
-                  disabled={!editingId}
-                  onClick={() => setEditorTab('packages')}
-                  className={`flex-1 min-w-[140px] px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed tabular-nums ${
-                    editorTab === 'packages'
-                      ? 'bg-[#EBEBEB] text-gray-900 shadow-[4px_4px_8px_#d1d1d1,-4px_-4px_8px_#ffffff]'
-                      : 'text-gray-500 hover:text-gray-800'
-                  }`}
-                >
-                  2. Paquetes ({editingProvider?.packages.length ?? 0})
-                </button>
-                <button
-                  type="button"
-                  disabled={!editingId}
-                  onClick={() => setEditorTab('additionals')}
-                  className={`flex-1 min-w-[130px] px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed tabular-nums ${
-                    editorTab === 'additionals'
-                      ? 'bg-[#EBEBEB] text-gray-900 shadow-[4px_4px_8px_#d1d1d1,-4px_-4px_8px_#ffffff]'
-                      : 'text-gray-500 hover:text-gray-800'
-                  }`}
-                >
-                  3. Adicionales ({editingProvider?.additionals.length ?? 0})
-                </button>
-                <button
-                  type="button"
-                  disabled={!editingId}
-                  onClick={() => setEditorTab('credentials')}
-                  className={`flex-1 min-w-[130px] px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
-                    editorTab === 'credentials'
-                      ? 'bg-[#EBEBEB] text-gray-900 shadow-[4px_4px_8px_#d1d1d1,-4px_-4px_8px_#ffffff]'
-                      : 'text-gray-500 hover:text-gray-800'
-                  }`}
-                >
-                  4. Acceso y clave
-                </button>
-              </div>
+              <div className="p-4 sm:p-7 space-y-5">
+                {/* Pestañas del editor */}
+                <div className={`${ED_INSET} p-1.5 flex flex-wrap gap-1.5`}>
+                  <button
+                    type="button"
+                    onClick={() => setEditorTab('general')}
+                    className={`flex-1 min-w-[130px] px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                      editorTab === 'general'
+                        ? 'bg-[#9E6C65] text-white shadow-xs'
+                        : 'text-[#5C4F4C] hover:text-[#3A2E2C]'
+                    }`}
+                  >
+                    1. Perfil y cobertura
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!editingId}
+                    onClick={() => setEditorTab('packages')}
+                    className={`flex-1 min-w-[130px] px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed tabular-nums ${
+                      editorTab === 'packages'
+                        ? 'bg-[#9E6C65] text-white shadow-xs'
+                        : 'text-[#5C4F4C] hover:text-[#3A2E2C]'
+                    }`}
+                  >
+                    2. Paquetes ({editingProvider?.packages.length ?? 0})
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!editingId}
+                    onClick={() => setEditorTab('additionals')}
+                    className={`flex-1 min-w-[125px] px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed tabular-nums ${
+                      editorTab === 'additionals'
+                        ? 'bg-[#9E6C65] text-white shadow-xs'
+                        : 'text-[#5C4F4C] hover:text-[#3A2E2C]'
+                    }`}
+                  >
+                    3. Adicionales ({editingProvider?.additionals.length ?? 0})
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!editingId}
+                    onClick={() => setEditorTab('credentials')}
+                    className={`flex-1 min-w-[125px] px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                      editorTab === 'credentials'
+                        ? 'bg-[#9E6C65] text-white shadow-xs'
+                        : 'text-[#5C4F4C] hover:text-[#3A2E2C]'
+                    }`}
+                  >
+                    4. Acceso y clave
+                  </button>
+                </div>
 
-              {/* PESTAÑA 1: PERFIL Y COBERTURA */}
-              {editorTab === 'general' && (
-                <form onSubmit={handleSaveEditor} className="space-y-5">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div className="sm:col-span-2">
-                      <label className={NEU_LABEL}>Nombre comercial *</label>
-                      <input
-                        type="text"
-                        value={edBusinessName}
-                        onChange={(e) => setEdBusinessName(e.target.value)}
-                        className={NEU_INPUT}
-                        required
-                      />
+                {/* PESTAÑA 1: PERFIL Y COBERTURA */}
+                {editorTab === 'general' && (
+                  <form onSubmit={handleSaveEditor} className="space-y-4 sm:space-y-5">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                      <div className="sm:col-span-2">
+                        <label className={ED_LABEL}>Nombre comercial *</label>
+                        <input
+                          type="text"
+                          value={edBusinessName}
+                          onChange={(e) => setEdBusinessName(e.target.value)}
+                          className={ED_INPUT}
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className={ED_LABEL}>Estado</label>
+                        <select
+                          value={edStatus}
+                          onChange={(e) => setEdStatus(e.target.value as ProviderStatus)}
+                          className={ED_INPUT}
+                        >
+                          <option value="active">Activo</option>
+                          <option value="pending">Pendiente</option>
+                          <option value="suspended">Suspendido</option>
+                          <option value="inactive">Inactivo</option>
+                        </select>
+                      </div>
                     </div>
-                    <div>
-                      <label className={NEU_LABEL}>Estado</label>
-                      <select
-                        value={edStatus}
-                        onChange={(e) => setEdStatus(e.target.value as ProviderStatus)}
-                        className={NEU_INPUT}
-                      >
-                        <option value="active">Activo</option>
-                        <option value="pending">Pendiente</option>
-                        <option value="suspended">Suspendido</option>
-                        <option value="inactive">Inactivo</option>
-                      </select>
-                    </div>
-                  </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className={NEU_LABEL}>Categoría</label>
-                      <select
-                        value={edCategoryId}
-                        onChange={(e) => setEdCategoryId(e.target.value)}
-                        className={NEU_INPUT}
-                      >
-                        <option value="">Selecciona categoría</option>
-                        {categories.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </select>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div>
+                        <label className={ED_LABEL}>Rubro / Categoría</label>
+                        <select
+                          value={edCategoryId}
+                          onChange={(e) => setEdCategoryId(e.target.value)}
+                          className={ED_INPUT}
+                        >
+                          <option value="">Selecciona rubro</option>
+                          {categories.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className={ED_LABEL}>Ciudad de origen</label>
+                        <select
+                          value={edOriginCityId}
+                          onChange={(e) => setEdOriginCityId(e.target.value)}
+                          className={ED_INPUT}
+                        >
+                          <option value="">Selecciona ciudad base</option>
+                          {cities.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     </div>
-                    <div>
-                      <label className={NEU_LABEL}>Ciudad de origen</label>
-                      <select
-                        value={edOriginCityId}
-                        onChange={(e) => setEdOriginCityId(e.target.value)}
-                        className={NEU_INPUT}
-                      >
-                        <option value="">Selecciona ciudad base</option>
-                        {cities.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div>
-                      <label className={NEU_LABEL}>Persona de contacto</label>
-                      <input
-                        type="text"
-                        value={edContactPerson}
-                        onChange={(e) => setEdContactPerson(e.target.value)}
-                        className={NEU_INPUT}
-                      />
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                      <div>
+                        <label className={ED_LABEL}>Persona de contacto</label>
+                        <input
+                          type="text"
+                          value={edContactPerson}
+                          onChange={(e) => setEdContactPerson(e.target.value)}
+                          className={ED_INPUT}
+                        />
+                      </div>
+                      <div>
+                        <label className={ED_LABEL}>Teléfono / WhatsApp</label>
+                        <input
+                          type="text"
+                          value={edPhone}
+                          onChange={(e) => setEdPhone(e.target.value)}
+                          className={ED_INPUT}
+                        />
+                      </div>
+                      <div>
+                        <label className={ED_LABEL}>Correo</label>
+                        <input
+                          type="email"
+                          value={edEmail}
+                          onChange={(e) => setEdEmail(e.target.value)}
+                          className={ED_INPUT}
+                        />
+                      </div>
                     </div>
-                    <div>
-                      <label className={NEU_LABEL}>Teléfono / WhatsApp</label>
-                      <input
-                        type="text"
-                        value={edPhone}
-                        onChange={(e) => setEdPhone(e.target.value)}
-                        className={NEU_INPUT}
-                      />
-                    </div>
-                    <div>
-                      <label className={NEU_LABEL}>Correo</label>
-                      <input
-                        type="email"
-                        value={edEmail}
-                        onChange={(e) => setEdEmail(e.target.value)}
-                        className={NEU_INPUT}
-                      />
-                    </div>
-                  </div>
 
-                  <ImageUploadField label="Fotografía o logotipo" value={edLogoUrl} onChange={setEdLogoUrl} square />
-
-                  <div>
-                    <label className={NEU_LABEL}>Descripción</label>
-                    <textarea
-                      rows={3}
-                      value={edDescription}
-                      onChange={(e) => setEdDescription(e.target.value)}
-                      className={NEU_INPUT}
+                    <EditorialImageUploadField
+                      label="Fotografía o logotipo"
+                      value={edLogoUrl}
+                      onChange={setEdLogoUrl}
+                      square
                     />
-                  </div>
 
-                  <div>
-                    <label className={NEU_LABEL}>Ciudades de cobertura</label>
-                    <div className={`${NEU_INSET} p-3 flex flex-wrap gap-2`}>
-                      {cities.map((c) => {
-                        const active = edCoverageIds.includes(c.id);
-                        return (
-                          <button
-                            key={c.id}
-                            type="button"
-                            onClick={() =>
-                              setEdCoverageIds((prev) =>
-                                prev.includes(c.id) ? prev.filter((x) => x !== c.id) : [...prev, c.id],
-                              )
-                            }
-                            className={`px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer ${
-                              active
-                                ? 'bg-gray-900 text-white'
-                                : 'bg-[#EBEBEB] text-gray-700 shadow-[3px_3px_6px_#d1d1d1,-3px_-3px_6px_#ffffff]'
-                            }`}
-                          >
-                            {c.name}
-                          </button>
-                        );
-                      })}
+                    <div>
+                      <label className={ED_LABEL}>Descripción</label>
+                      <textarea
+                        rows={3}
+                        value={edDescription}
+                        onChange={(e) => setEdDescription(e.target.value)}
+                        className={ED_INPUT}
+                      />
                     </div>
-                  </div>
 
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <label className={`${NEU_LABEL} !mb-0`}>Redes sociales (máx. 3)</label>
-                      <button
-                        type="button"
-                        disabled={edSocials.length >= 3}
-                        onClick={() =>
-                          setEdSocials((prev) => [...prev, { networkName: 'Instagram', url: '' }])
-                        }
-                        className={`${NEU_BTN} text-xs px-3 py-1`}
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Agregar red</span>
+                    <div>
+                      <label className={ED_LABEL}>Ciudades de cobertura</label>
+                      <div className={`${ED_INSET} p-3 flex flex-wrap gap-1.5`}>
+                        {cities.map((c) => {
+                          const active = edCoverageIds.includes(c.id);
+                          return (
+                            <button
+                              key={c.id}
+                              type="button"
+                              onClick={() =>
+                                setEdCoverageIds((prev) =>
+                                  prev.includes(c.id) ? prev.filter((x) => x !== c.id) : [...prev, c.id],
+                                )
+                              }
+                              className={`px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
+                                active
+                                  ? 'bg-[#9E6C65] text-white'
+                                  : 'bg-[#FFFDFB] text-[#443836] border border-[#E5D5CE] hover:bg-[#F5EAE6]'
+                              }`}
+                            >
+                              {c.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className={`${ED_LABEL} !mb-0`}>Redes sociales (máx. 3)</label>
+                        <button
+                          type="button"
+                          disabled={edSocials.length >= 3}
+                          onClick={() =>
+                            setEdSocials((prev) => [...prev, { networkName: 'Instagram', url: '' }])
+                          }
+                          className={`${ED_BTN} !px-3 !py-1 text-xs`}
+                        >
+                          <Plus className="w-3.5 h-3.5 text-[#9E6C65]" />
+                          <span>Agregar red</span>
+                        </button>
+                      </div>
+                      {edSocials.length > 0 && (
+                        <div className="space-y-2">
+                          {edSocials.map((sl, idx) => (
+                            <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                              <div className="sm:col-span-4">
+                                <select
+                                  value={sl.networkName}
+                                  onChange={(e) =>
+                                    setEdSocials((prev) =>
+                                      prev.map((x, i) => (i === idx ? { ...x, networkName: e.target.value } : x)),
+                                    )
+                                  }
+                                  className={ED_INPUT}
+                                >
+                                  {SOCIAL_NETWORK_OPTIONS.map((opt) => (
+                                    <option key={opt} value={opt}>
+                                      {opt}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                              <div className="sm:col-span-7">
+                                <input
+                                  type="url"
+                                  value={sl.url}
+                                  onChange={(e) =>
+                                    setEdSocials((prev) =>
+                                      prev.map((x, i) => (i === idx ? { ...x, url: e.target.value } : x)),
+                                    )
+                                  }
+                                  placeholder="https://..."
+                                  className={ED_INPUT}
+                                />
+                              </div>
+                              <div className="sm:col-span-1 flex justify-end">
+                                <button
+                                  type="button"
+                                  onClick={() => setEdSocials((prev) => prev.filter((_, i) => i !== idx))}
+                                  className={`${ED_BTN_ICON} text-[#A1454A] hover:bg-rose-50`}
+                                  aria-label="Quitar red social"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap justify-end gap-2.5 pt-2 border-t border-[#EBDCD6]">
+                      <button type="button" onClick={() => setEditorOpen(false)} className={ED_BTN}>
+                        Cerrar
+                      </button>
+                      <button type="submit" disabled={savingEditor} className={ED_BTN_PRIMARY}>
+                        {savingEditor ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                        <span>{editingId ? 'Guardar perfil' : 'Crear proveedor y agregar paquetes'}</span>
                       </button>
                     </div>
-                    {edSocials.length > 0 && (
-                      <div className="space-y-2.5">
-                        {edSocials.map((sl, idx) => (
-                          <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-                            <div className="sm:col-span-4">
-                              <select
-                                value={sl.networkName}
-                                onChange={(e) =>
-                                  setEdSocials((prev) =>
-                                    prev.map((x, i) => (i === idx ? { ...x, networkName: e.target.value } : x)),
-                                  )
-                                }
-                                className={NEU_INPUT}
-                              >
-                                {SOCIAL_NETWORK_OPTIONS.map((opt) => (
-                                  <option key={opt} value={opt}>
-                                    {opt}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                            <div className="sm:col-span-7">
+                  </form>
+                )}
+
+                {/* PESTAÑA 2: PAQUETES DEL PROVEEDOR */}
+                {editorTab === 'packages' && editingId && editingProvider && (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h3 className="text-base font-bold text-[#3A2E2C]">
+                          Paquetes · {editingProvider.businessName}
+                        </h3>
+                        <p className="text-xs text-[#6E5E5B]">
+                          Si dejas el precio vacío, se mostrará &ldquo;Consultar precio&rdquo;.
+                        </p>
+                      </div>
+                      <button type="button" onClick={openNewAdmPkg} className={ED_BTN_PRIMARY}>
+                        <Plus className="w-4 h-4" />
+                        <span>Agregar paquete</span>
+                      </button>
+                    </div>
+
+                    {admPkgOpen && (
+                      <form onSubmit={handleSaveAdmPkg} className={`${ED_INSET} p-4 sm:p-5 space-y-3.5`}>
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm font-bold text-[#3A2E2C]">
+                            {admPkgId ? 'Editar paquete' : 'Nuevo paquete'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setAdmPkgOpen(false)}
+                            className="text-xs font-semibold text-[#6E5E5B] hover:text-[#3A2E2C] cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div className="sm:col-span-2">
+                            <label className={ED_LABEL}>Nombre del paquete *</label>
+                            <input
+                              type="text"
+                              value={admPkgName}
+                              onChange={(e) => setAdmPkgName(e.target.value)}
+                              placeholder="ej. Paquete Esencial"
+                              className={ED_INPUT}
+                              required
+                            />
+                          </div>
+                          <div>
+                            <label className={ED_LABEL}>Moneda</label>
+                            <select
+                              value={admPkgCurrency}
+                              onChange={(e) => setAdmPkgCurrency(e.target.value)}
+                              className={ED_INPUT}
+                            >
+                              {CURRENCY_OPTIONS.map((c) => (
+                                <option key={c} value={c}>
+                                  {c}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className={ED_LABEL}>Precio (opcional)</label>
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              value={admPkgPrice}
+                              onChange={(e) => setAdmPkgPrice(e.target.value)}
+                              placeholder="Vacío = Consultar precio"
+                              className={ED_INPUT}
+                            />
+                          </div>
+                          <div className="flex items-end pb-2.5">
+                            <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#443836] cursor-pointer">
                               <input
-                                type="url"
-                                value={sl.url}
-                                onChange={(e) =>
-                                  setEdSocials((prev) =>
-                                    prev.map((x, i) => (i === idx ? { ...x, url: e.target.value } : x)),
-                                  )
-                                }
-                                placeholder="https://..."
-                                className={NEU_INPUT}
+                                type="checkbox"
+                                checked={admPkgPublished}
+                                onChange={(e) => setAdmPkgPublished(e.target.checked)}
+                                className="w-4 h-4 accent-[#9E6C65]"
                               />
+                              <span>Publicado en la ficha</span>
+                            </label>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className={ED_LABEL}>Descripción</label>
+                          <textarea
+                            rows={2}
+                            value={admPkgDesc}
+                            onChange={(e) => setAdmPkgDesc(e.target.value)}
+                            className={ED_INPUT}
+                          />
+                        </div>
+
+                        <EditorialImageUploadField
+                          label="Fotografía referencial (opcional)"
+                          value={admPkgPhoto}
+                          onChange={setAdmPkgPhoto}
+                        />
+
+                        <div>
+                          <label className={ED_LABEL}>Servicios incluidos (uno por línea)</label>
+                          <textarea
+                            rows={3}
+                            value={admPkgIncludedText}
+                            onChange={(e) => setAdmPkgIncludedText(e.target.value)}
+                            placeholder={'8 horas de cobertura\nEntrega digital en HD'}
+                            className={ED_INPUT}
+                          />
+                        </div>
+
+                        <div>
+                          <label className={ED_LABEL}>Condiciones o notas</label>
+                          <input
+                            type="text"
+                            value={admPkgConditions}
+                            onChange={(e) => setAdmPkgConditions(e.target.value)}
+                            className={ED_INPUT}
+                          />
+                        </div>
+
+                        <div className="flex justify-end gap-2">
+                          <button type="button" onClick={() => setAdmPkgOpen(false)} className={ED_BTN}>
+                            Cancelar
+                          </button>
+                          <button type="submit" disabled={savingAdmPkg} className={ED_BTN_PRIMARY}>
+                            {savingAdmPkg ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                            <span>Guardar paquete</span>
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
+                    {editingProvider.packages.length === 0 ? (
+                      <div className={`${ED_INSET} p-6 text-center text-sm text-[#6E5E5B]`}>
+                        Este proveedor aún no tiene paquetes registrados. Haz clic en &ldquo;Agregar paquete&rdquo;.
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {editingProvider.packages.map((pkg, idx) => (
+                          <div
+                            key={pkg.id}
+                            className={`${ED_CARD_SM} p-3.5 flex flex-col sm:flex-row justify-between gap-3 items-start`}
+                          >
+                            <div className="flex gap-3 min-w-0 flex-1">
+                              {pkg.photoUrl && (
+                                <img
+                                  src={pkg.photoUrl}
+                                  alt={pkg.name}
+                                  referrerPolicy="no-referrer"
+                                  className="w-16 h-16 rounded-xl object-cover shrink-0 bg-[#F4E8E3]"
+                                />
+                              )}
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-sm font-bold text-[#3A2E2C]">{pkg.name}</span>
+                                  <span className="text-xs font-bold text-[#8A5A53] tabular-nums">
+                                    · {formatPackagePrice(pkg.price, pkg.currency)}
+                                  </span>
+                                  {!pkg.isPublished && (
+                                    <span className="text-[11px] font-semibold text-[#9A6838]">(Oculto)</span>
+                                  )}
+                                </div>
+                                {pkg.description && <p className="text-xs text-[#524441] mt-1">{pkg.description}</p>}
+                              </div>
                             </div>
-                            <div className="sm:col-span-1 flex justify-end">
+                            <div className="flex items-center gap-1.5 shrink-0">
                               <button
                                 type="button"
-                                onClick={() => setEdSocials((prev) => prev.filter((_, i) => i !== idx))}
-                                className={`${NEU_BTN} !p-2.5 text-rose-600`}
-                                aria-label="Quitar red social"
+                                disabled={idx === 0}
+                                onClick={() => handleMoveAdmPkg(idx, -1)}
+                                className={ED_BTN_ICON}
+                                aria-label="Subir paquete"
+                              >
+                                <ArrowUp className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === editingProvider.packages.length - 1}
+                                onClick={() => handleMoveAdmPkg(idx, 1)}
+                                className={ED_BTN_ICON}
+                                aria-label="Bajar paquete"
+                              >
+                                <ArrowDown className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openEditAdmPkg(pkg)}
+                                className={ED_BTN_ICON}
+                                aria-label={`Editar ${pkg.name}`}
+                                title="Editar paquete"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteAdmPkg(pkg.id)}
+                                className={`${ED_BTN_ICON} text-[#A1454A] hover:bg-rose-50`}
+                                aria-label={`Eliminar ${pkg.name}`}
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -1966,565 +2605,348 @@ export function AdminDashboardPage({
                         ))}
                       </div>
                     )}
-                  </div>
 
-                  <div className="flex flex-wrap justify-end gap-3 pt-2">
-                    <button type="button" onClick={() => setEditorOpen(false)} className={NEU_BTN}>
-                      Cerrar
-                    </button>
-                    <button type="submit" disabled={savingEditor} className={NEU_BTN_PRIMARY}>
-                      {savingEditor ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                      <span>{editingId ? 'Guardar perfil' : 'Crear proveedor y agregar paquetes'}</span>
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {/* PESTAÑA 2: PAQUETES DEL PROVEEDOR */}
-              {editorTab === 'packages' && editingId && editingProvider && (
-                <div className="space-y-5">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h3 className="text-base font-bold text-gray-900">
-                        MIS PAQUETES Y SERVICIOS · {editingProvider.businessName}
-                      </h3>
-                      <p className="text-xs text-gray-500">
-                        Si dejas el precio vacío, se mostrará &ldquo;Consultar precio&rdquo;.
-                      </p>
+                    <div className="flex justify-between pt-2 border-t border-[#EBDCD6]">
+                      <button type="button" onClick={() => setEditorTab('additionals')} className={ED_BTN}>
+                        <Sparkles className="w-4 h-4 text-[#9E6C65]" />
+                        <span>Ir a adicionales</span>
+                      </button>
+                      <button type="button" onClick={() => setEditorOpen(false)} className={ED_BTN_PRIMARY}>
+                        Listo
+                      </button>
                     </div>
-                    <button type="button" onClick={openNewAdmPkg} className={NEU_BTN_PRIMARY}>
-                      <Plus className="w-4 h-4" />
-                      <span>Agregar paquete</span>
-                    </button>
                   </div>
+                )}
 
-                  {admPkgOpen && (
-                    <form onSubmit={handleSaveAdmPkg} className={`${NEU_INSET} p-5 space-y-4`}>
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-bold text-gray-900">
-                          {admPkgId ? 'Editar paquete' : 'Nuevo paquete'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setAdmPkgOpen(false)}
-                          className="text-xs font-semibold text-gray-500 hover:text-gray-900 cursor-pointer"
-                        >
-                          Cancelar
-                        </button>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        <div className="sm:col-span-2">
-                          <label className={NEU_LABEL}>Nombre del paquete *</label>
-                          <input
-                            type="text"
-                            value={admPkgName}
-                            onChange={(e) => setAdmPkgName(e.target.value)}
-                            placeholder="ej. Paquete Esencial"
-                            className={NEU_INPUT}
-                            required
-                          />
-                        </div>
-                        <div>
-                          <label className={NEU_LABEL}>Moneda</label>
-                          <select
-                            value={admPkgCurrency}
-                            onChange={(e) => setAdmPkgCurrency(e.target.value)}
-                            className={NEU_INPUT}
-                          >
-                            {CURRENCY_OPTIONS.map((c) => (
-                              <option key={c} value={c}>
-                                {c}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className={NEU_LABEL}>Precio (opcional)</label>
-                          <input
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            value={admPkgPrice}
-                            onChange={(e) => setAdmPkgPrice(e.target.value)}
-                            placeholder="Vacío = Consultar precio"
-                            className={NEU_INPUT}
-                          />
-                        </div>
-                        <div className="flex items-end pb-3">
-                          <label className="inline-flex items-center gap-2 text-xs font-semibold text-gray-700 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={admPkgPublished}
-                              onChange={(e) => setAdmPkgPublished(e.target.checked)}
-                              className="w-4 h-4 accent-gray-900"
-                            />
-                            <span>Publicado en la ficha</span>
-                          </label>
-                        </div>
-                      </div>
-
+                {/* PESTAÑA 3: SERVICIOS ADICIONALES DEL PROVEEDOR */}
+                {editorTab === 'additionals' && editingId && editingProvider && (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
-                        <label className={NEU_LABEL}>Descripción</label>
-                        <textarea
-                          rows={2}
-                          value={admPkgDesc}
-                          onChange={(e) => setAdmPkgDesc(e.target.value)}
-                          className={NEU_INPUT}
-                        />
+                        <h3 className="text-base font-bold text-[#3A2E2C]">
+                          Servicios adicionales · {editingProvider.businessName}
+                        </h3>
+                        <p className="text-xs text-[#6E5E5B]">
+                          Complementos opcionales publicados en la ficha del proveedor
+                        </p>
                       </div>
-
-                      <ImageUploadField
-                        label="Fotografía referencial (opcional)"
-                        value={admPkgPhoto}
-                        onChange={setAdmPkgPhoto}
-                      />
-
-                      <div>
-                        <label className={NEU_LABEL}>Servicios incluidos (uno por línea)</label>
-                        <textarea
-                          rows={3}
-                          value={admPkgIncludedText}
-                          onChange={(e) => setAdmPkgIncludedText(e.target.value)}
-                          placeholder={'8 horas de cobertura\nEntrega digital en HD'}
-                          className={NEU_INPUT}
-                        />
-                      </div>
-
-                      <div>
-                        <label className={NEU_LABEL}>Condiciones o notas</label>
-                        <input
-                          type="text"
-                          value={admPkgConditions}
-                          onChange={(e) => setAdmPkgConditions(e.target.value)}
-                          className={NEU_INPUT}
-                        />
-                      </div>
-
-                      <div className="flex justify-end gap-2">
-                        <button type="button" onClick={() => setAdmPkgOpen(false)} className={NEU_BTN}>
-                          Cancelar
-                        </button>
-                        <button type="submit" disabled={savingAdmPkg} className={NEU_BTN_PRIMARY}>
-                          {savingAdmPkg ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                          <span>Guardar paquete</span>
-                        </button>
-                      </div>
-                    </form>
-                  )}
-
-                  {editingProvider.packages.length === 0 ? (
-                    <div className={`${NEU_INSET} p-6 text-center text-sm text-gray-500`}>
-                      Este proveedor aún no tiene paquetes registrados. Haz clic en &ldquo;Agregar paquete&rdquo;.
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      {editingProvider.packages.map((pkg, idx) => (
-                        <div
-                          key={pkg.id}
-                          className={`${NEU_CARD_SM} p-4 flex flex-col sm:flex-row justify-between gap-3 items-start`}
-                        >
-                          <div className="flex gap-3 min-w-0 flex-1">
-                            {pkg.photoUrl && (
-                              <img
-                                src={pkg.photoUrl}
-                                alt={pkg.name}
-                                className="w-16 h-16 rounded-xl object-cover shrink-0 bg-gray-200"
-                              />
-                            )}
-                            <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-sm font-bold text-gray-900">{pkg.name}</span>
-                                <span className="text-xs font-bold text-gray-700 tabular-nums">
-                                  · {formatPackagePrice(pkg.price, pkg.currency)}
-                                </span>
-                                {!pkg.isPublished && (
-                                  <span className="text-[11px] font-semibold text-amber-700">(Oculto)</span>
-                                )}
-                              </div>
-                              {pkg.description && <p className="text-xs text-gray-600 mt-1">{pkg.description}</p>}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              disabled={idx === 0}
-                              onClick={() => handleMoveAdmPkg(idx, -1)}
-                              className={`${NEU_BTN} !p-2`}
-                              aria-label="Subir paquete"
-                            >
-                              <ArrowUp className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={idx === editingProvider.packages.length - 1}
-                              onClick={() => handleMoveAdmPkg(idx, 1)}
-                              className={`${NEU_BTN} !p-2`}
-                              aria-label="Bajar paquete"
-                            >
-                              <ArrowDown className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openEditAdmPkg(pkg)}
-                              className={`${NEU_BTN} text-xs px-3 py-1.5`}
-                            >
-                              Editar
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteAdmPkg(pkg.id)}
-                              className={`${NEU_BTN} !p-2 text-rose-600`}
-                              aria-label={`Eliminar ${pkg.name}`}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="flex justify-between pt-2">
-                    <button type="button" onClick={() => setEditorTab('additionals')} className={NEU_BTN}>
-                      <Sparkles className="w-4 h-4" />
-                      <span>Ir a servicios adicionales</span>
-                    </button>
-                    <button type="button" onClick={() => setEditorOpen(false)} className={NEU_BTN_PRIMARY}>
-                      Listo
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* PESTAÑA 3: SERVICIOS ADICIONALES DEL PROVEEDOR */}
-              {editorTab === 'additionals' && editingId && editingProvider && (
-                <div className="space-y-5">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h3 className="text-base font-bold text-gray-900">
-                        SERVICIOS ADICIONALES · {editingProvider.businessName}
-                      </h3>
-                      <p className="text-xs text-gray-500">
-                        Complementos opcionales publicados en la ficha del proveedor
-                      </p>
-                    </div>
-                    <button type="button" onClick={openNewAdmAdd} className={NEU_BTN_PRIMARY}>
-                      <Plus className="w-4 h-4" />
-                      <span>Agregar adicional</span>
-                    </button>
-                  </div>
-
-                  {admAddOpen && (
-                    <form onSubmit={handleSaveAdmAdd} className={`${NEU_INSET} p-5 space-y-4`}>
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-bold text-gray-900">
-                          {admAddId ? 'Editar servicio adicional' : 'Nuevo servicio adicional'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setAdmAddOpen(false)}
-                          className="text-xs font-semibold text-gray-500 hover:text-gray-900 cursor-pointer"
-                        >
-                          Cancelar
-                        </button>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        <div className="sm:col-span-2">
-                          <label className={NEU_LABEL}>Nombre del servicio adicional *</label>
-                          <input
-                            type="text"
-                            value={admAddName}
-                            onChange={(e) => setAdmAddName(e.target.value)}
-                            placeholder="ej. Hora extra / Dron 4K"
-                            className={NEU_INPUT}
-                            required
-                          />
-                        </div>
-                        <div>
-                          <label className={NEU_LABEL}>Moneda</label>
-                          <select
-                            value={admAddCurrency}
-                            onChange={(e) => setAdmAddCurrency(e.target.value)}
-                            className={NEU_INPUT}
-                          >
-                            {CURRENCY_OPTIONS.map((c) => (
-                              <option key={c} value={c}>
-                                {c}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className={NEU_LABEL}>Precio (opcional)</label>
-                          <input
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            value={admAddPrice}
-                            onChange={(e) => setAdmAddPrice(e.target.value)}
-                            placeholder="Vacío = Consultar precio"
-                            className={NEU_INPUT}
-                          />
-                        </div>
-                        <div className="flex items-end pb-3">
-                          <label className="inline-flex items-center gap-2 text-xs font-semibold text-gray-700 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={admAddPublished}
-                              onChange={(e) => setAdmAddPublished(e.target.checked)}
-                              className="w-4 h-4 accent-gray-900"
-                            />
-                            <span>Publicado</span>
-                          </label>
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className={NEU_LABEL}>Descripción</label>
-                        <textarea
-                          rows={2}
-                          value={admAddDesc}
-                          onChange={(e) => setAdmAddDesc(e.target.value)}
-                          className={NEU_INPUT}
-                        />
-                      </div>
-
-                      <ImageUploadField
-                        label="Imagen referencial (opcional)"
-                        value={admAddPhoto}
-                        onChange={setAdmAddPhoto}
-                      />
-
-                      <div className="flex justify-end gap-2">
-                        <button type="button" onClick={() => setAdmAddOpen(false)} className={NEU_BTN}>
-                          Cancelar
-                        </button>
-                        <button type="submit" disabled={savingAdmAdd} className={NEU_BTN_PRIMARY}>
-                          {savingAdmAdd ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                          <span>Guardar adicional</span>
-                        </button>
-                      </div>
-                    </form>
-                  )}
-
-                  {editingProvider.additionals.length === 0 ? (
-                    <div className={`${NEU_INSET} p-6 text-center text-sm text-gray-500`}>
-                      Este proveedor aún no tiene servicios adicionales registrados.
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      {editingProvider.additionals.map((add) => (
-                        <div key={add.id} className={`${NEU_CARD_SM} p-4 flex flex-col justify-between gap-2`}>
-                          <div className="flex gap-3 items-start">
-                            {add.photoUrl && (
-                              <img
-                                src={add.photoUrl}
-                                alt={add.name}
-                                className="w-14 h-14 rounded-xl object-cover shrink-0 bg-gray-200"
-                              />
-                            )}
-                            <div className="min-w-0 flex-1">
-                              <div className="text-sm font-bold text-gray-900">{add.name}</div>
-                              <div className="text-xs font-bold text-gray-700 tabular-nums">
-                                {formatPackagePrice(add.price, add.currency)}
-                              </div>
-                              {add.description && <p className="text-xs text-gray-600 mt-1">{add.description}</p>}
-                            </div>
-                          </div>
-                          <div className="flex justify-end gap-2 pt-2 border-t border-gray-300/60">
-                            <button
-                              type="button"
-                              onClick={() => openEditAdmAdd(add)}
-                              className={`${NEU_BTN} text-xs px-3 py-1.5`}
-                            >
-                              Editar
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteAdmAdd(add.id)}
-                              className={`${NEU_BTN} !p-2 text-rose-600`}
-                              aria-label={`Eliminar ${add.name}`}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="flex justify-end pt-2">
-                    <button type="button" onClick={() => setEditorOpen(false)} className={NEU_BTN_PRIMARY}>
-                      Listo
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* PESTAÑA 4: ACCESO Y CLAVE DEL PROVEEDOR */}
-              {editorTab === 'credentials' && editingId && editingProvider && (
-                <div className="space-y-5">
-                  <div className={`${NEU_INSET} p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
-                    <div>
-                      <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wider">
-                        Estado de acceso al portal (/proveedor/login)
-                      </div>
-                      <p className="text-sm font-bold text-gray-900 mt-1">
-                        {editingProvider.accountId
-                          ? `Cuenta activa: ${editingProvider.accountUsername}`
-                          : 'Este proveedor aún no tiene usuario y clave definidos'}
-                      </p>
-                      <p className="text-xs text-gray-600 mt-0.5">
-                        Los proveedores registrados por enlace crean su propia clave; aquí puedes definirla o restablecerla en cualquier momento.
-                      </p>
-                    </div>
-                    <CopyButton
-                      text={
-                        typeof window !== 'undefined'
-                          ? `${window.location.origin}/proveedor/login`
-                          : '/proveedor/login'
-                      }
-                      label="Copiar link de ingreso"
-                    />
-                  </div>
-
-                  <form onSubmit={handleSaveCredentials} className="space-y-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div>
-                        <label htmlFor="cred-user" className={NEU_LABEL}>
-                          Usuario de acceso *
-                        </label>
-                        <input
-                          id="cred-user"
-                          type="text"
-                          value={credUsername}
-                          onChange={(e) => setCredUsername(e.target.value)}
-                          placeholder="ej. studio.aurora"
-                          className={NEU_INPUT}
-                          required
-                        />
-                      </div>
-                      <div>
-                        <label htmlFor="cred-email" className={NEU_LABEL}>
-                          Correo de acceso *
-                        </label>
-                        <input
-                          id="cred-email"
-                          type="email"
-                          value={credEmail}
-                          onChange={(e) => setCredEmail(e.target.value)}
-                          placeholder="contacto@proveedor.com"
-                          className={NEU_INPUT}
-                          required
-                        />
-                      </div>
+                      <button type="button" onClick={openNewAdmAdd} className={ED_BTN_PRIMARY}>
+                        <Plus className="w-4 h-4" />
+                        <span>Agregar adicional</span>
+                      </button>
                     </div>
 
-                    <div>
-                      <div className="flex items-center justify-between mb-1.5">
-                        <label htmlFor="cred-pass" className={`${NEU_LABEL} !mb-0`}>
-                          {editingProvider.accountId
-                            ? 'Nueva contraseña (opcional si solo cambias usuario/correo)'
-                            : 'Contraseña de acceso *'}
-                        </label>
-                        <button
-                          type="button"
-                          onClick={generateSecurePassword}
-                          className={`${NEU_BTN} text-xs px-3 py-1`}
-                        >
-                          <RefreshCw className="w-3.5 h-3.5" />
-                          <span>Generar clave segura</span>
-                        </button>
-                      </div>
-                      <div className="relative">
-                        <input
-                          id="cred-pass"
-                          type={showCredPassword ? 'text' : 'password'}
-                          value={credPassword}
-                          onChange={(e) => {
-                            setCredPassword(e.target.value);
-                            if (credFeedback) setCredFeedback(null);
-                          }}
-                          placeholder={
-                            editingProvider.accountId
-                              ? 'Dejar vacío para mantener la clave actual'
-                              : 'Mín. 8 caracteres, letras y números'
-                          }
-                          className={`${NEU_INPUT} !pr-12`}
-                          required={!editingProvider.accountId}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowCredPassword((v) => !v)}
-                          className="absolute right-3 top-3 text-gray-500 hover:text-gray-900 cursor-pointer"
-                          aria-label="Mostrar u ocultar contraseña"
-                        >
-                          {showCredPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                        </button>
-                      </div>
-                      <div className="flex flex-wrap gap-3 mt-2 text-[11px] font-semibold">
-                        <span className={credPassword.length >= 8 ? 'text-emerald-700' : 'text-gray-500'}>
-                          {credPassword.length >= 8 ? '✓' : '•'} Mín. 8 caracteres
-                        </span>
-                        <span className={/[A-Za-z]/.test(credPassword) ? 'text-emerald-700' : 'text-gray-500'}>
-                          {/[A-Za-z]/.test(credPassword) ? '✓' : '•'} Incluye letras
-                        </span>
-                        <span className={/\d/.test(credPassword) ? 'text-emerald-700' : 'text-gray-500'}>
-                          {/\d/.test(credPassword) ? '✓' : '•'} Incluye números
-                        </span>
-                      </div>
-                    </div>
-
-                    {credFeedback && (
-                      <div
-                        className={`${NEU_INSET} p-3.5 text-xs font-semibold ${
-                          credFeedback.type === 'ok' ? 'text-emerald-700' : 'text-rose-600'
-                        }`}
-                      >
-                        {credFeedback.text}
-                      </div>
-                    )}
-
-                    {savedCredSummary && (
-                      <div className={`${NEU_INSET} p-4 space-y-2`}>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-emerald-700">
-                            Credenciales listas para compartir con el proveedor
+                    {admAddOpen && (
+                      <form onSubmit={handleSaveAdmAdd} className={`${ED_INSET} p-4 sm:p-5 space-y-3.5`}>
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm font-bold text-[#3A2E2C]">
+                            {admAddId ? 'Editar servicio adicional' : 'Nuevo servicio adicional'}
                           </span>
-                          <CopyButton text={savedCredSummary} label="Copiar todo" />
+                          <button
+                            type="button"
+                            onClick={() => setAdmAddOpen(false)}
+                            className="text-xs font-semibold text-[#6E5E5B] hover:text-[#3A2E2C] cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
                         </div>
-                        <p className="text-xs font-mono text-gray-800 break-all">{savedCredSummary}</p>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div className="sm:col-span-2">
+                            <label className={ED_LABEL}>Nombre del servicio adicional *</label>
+                            <input
+                              type="text"
+                              value={admAddName}
+                              onChange={(e) => setAdmAddName(e.target.value)}
+                              placeholder="ej. Hora extra / Dron 4K"
+                              className={ED_INPUT}
+                              required
+                            />
+                          </div>
+                          <div>
+                            <label className={ED_LABEL}>Moneda</label>
+                            <select
+                              value={admAddCurrency}
+                              onChange={(e) => setAdmAddCurrency(e.target.value)}
+                              className={ED_INPUT}
+                            >
+                              {CURRENCY_OPTIONS.map((c) => (
+                                <option key={c} value={c}>
+                                  {c}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className={ED_LABEL}>Precio (opcional)</label>
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              value={admAddPrice}
+                              onChange={(e) => setAdmAddPrice(e.target.value)}
+                              placeholder="Vacío = Consultar precio"
+                              className={ED_INPUT}
+                            />
+                          </div>
+                          <div className="flex items-end pb-2.5">
+                            <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#443836] cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={admAddPublished}
+                                onChange={(e) => setAdmAddPublished(e.target.checked)}
+                                className="w-4 h-4 accent-[#9E6C65]"
+                              />
+                              <span>Publicado</span>
+                            </label>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className={ED_LABEL}>Descripción</label>
+                          <textarea
+                            rows={2}
+                            value={admAddDesc}
+                            onChange={(e) => setAdmAddDesc(e.target.value)}
+                            className={ED_INPUT}
+                          />
+                        </div>
+
+                        <EditorialImageUploadField
+                          label="Imagen referencial (opcional)"
+                          value={admAddPhoto}
+                          onChange={setAdmAddPhoto}
+                        />
+
+                        <div className="flex justify-end gap-2">
+                          <button type="button" onClick={() => setAdmAddOpen(false)} className={ED_BTN}>
+                            Cancelar
+                          </button>
+                          <button type="submit" disabled={savingAdmAdd} className={ED_BTN_PRIMARY}>
+                            {savingAdmAdd ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                            <span>Guardar adicional</span>
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
+                    {editingProvider.additionals.length === 0 ? (
+                      <div className={`${ED_INSET} p-6 text-center text-sm text-[#6E5E5B]`}>
+                        Este proveedor aún no tiene servicios adicionales registrados.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {editingProvider.additionals.map((add) => (
+                          <div key={add.id} className={`${ED_CARD_SM} p-3.5 flex flex-col justify-between gap-2`}>
+                            <div className="flex gap-3 items-start">
+                              {add.photoUrl && (
+                                <img
+                                  src={add.photoUrl}
+                                  alt={add.name}
+                                  referrerPolicy="no-referrer"
+                                  className="w-14 h-14 rounded-xl object-cover shrink-0 bg-[#F4E8E3]"
+                                />
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <div className="text-sm font-bold text-[#3A2E2C]">{add.name}</div>
+                                <div className="text-xs font-bold text-[#8A5A53] tabular-nums">
+                                  {formatPackagePrice(add.price, add.currency)}
+                                </div>
+                                {add.description && <p className="text-xs text-[#524441] mt-1">{add.description}</p>}
+                              </div>
+                            </div>
+                            <div className="flex justify-end gap-1.5 pt-2 border-t border-[#F0E2DC]">
+                              <button
+                                type="button"
+                                onClick={() => openEditAdmAdd(add)}
+                                className={ED_BTN_ICON}
+                                aria-label={`Editar ${add.name}`}
+                                title="Editar adicional"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteAdmAdd(add.id)}
+                                className={`${ED_BTN_ICON} text-[#A1454A] hover:bg-rose-50`}
+                                aria-label={`Eliminar ${add.name}`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
                       </div>
                     )}
 
-                    <div className="flex justify-end gap-3 pt-2">
-                      <button type="button" onClick={() => setEditorOpen(false)} className={NEU_BTN}>
-                        Cerrar
-                      </button>
-                      <button type="submit" disabled={savingCreds} className={NEU_BTN_PRIMARY}>
-                        {savingCreds ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}
-                        <span>
-                          {editingProvider.accountId ? 'Actualizar acceso' : 'Crear acceso para proveedor'}
-                        </span>
+                    <div className="flex justify-end pt-2 border-t border-[#EBDCD6]">
+                      <button type="button" onClick={() => setEditorOpen(false)} className={ED_BTN_PRIMARY}>
+                        Listo
                       </button>
                     </div>
-                  </form>
-                </div>
-              )}
+                  </div>
+                )}
+
+                {/* PESTAÑA 4: ACCESO Y CLAVE DEL PROVEEDOR */}
+                {editorTab === 'credentials' && editingId && editingProvider && (
+                  <div className="space-y-4">
+                    <div className={`${ED_INSET} p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
+                      <div>
+                        <div className="text-[11px] font-bold text-[#6E5E5B] uppercase tracking-wider">
+                          Estado de acceso al portal (/proveedor/login)
+                        </div>
+                        <p className="text-sm font-bold text-[#3A2E2C] mt-1">
+                          {editingProvider.accountId
+                            ? `Cuenta activa: ${editingProvider.accountUsername}`
+                            : 'Este proveedor aún no tiene usuario y clave definidos'}
+                        </p>
+                        <p className="text-xs text-[#524441] mt-0.5">
+                          Los proveedores registrados por enlace crean su propia clave; aquí puedes definirla o restablecerla en cualquier momento.
+                        </p>
+                      </div>
+                      <EditorialCopyButton
+                        text={
+                          typeof window !== 'undefined'
+                            ? `${window.location.origin}/proveedor/login`
+                            : '/proveedor/login'
+                        }
+                        label="Copiar link"
+                      />
+                    </div>
+
+                    <form onSubmit={handleSaveCredentials} className="space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div>
+                          <label htmlFor="cred-user" className={ED_LABEL}>
+                            Usuario de acceso *
+                          </label>
+                          <input
+                            id="cred-user"
+                            type="text"
+                            value={credUsername}
+                            onChange={(e) => setCredUsername(e.target.value)}
+                            placeholder="ej. studio.aurora"
+                            className={ED_INPUT}
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="cred-email" className={ED_LABEL}>
+                            Correo de acceso *
+                          </label>
+                          <input
+                            id="cred-email"
+                            type="email"
+                            value={credEmail}
+                            onChange={(e) => setCredEmail(e.target.value)}
+                            placeholder="contacto@proveedor.com"
+                            className={ED_INPUT}
+                            required
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="flex items-center justify-between mb-1.5">
+                          <label htmlFor="cred-pass" className={`${ED_LABEL} !mb-0`}>
+                            {editingProvider.accountId
+                              ? 'Nueva contraseña (opcional si solo cambias usuario/correo)'
+                              : 'Contraseña de acceso *'}
+                          </label>
+                          <button
+                            type="button"
+                            onClick={generateSecurePassword}
+                            className={`${ED_BTN} !px-3 !py-1 text-xs`}
+                          >
+                            <RefreshCw className="w-3.5 h-3.5 text-[#9E6C65]" />
+                            <span>Generar clave segura</span>
+                          </button>
+                        </div>
+                        <div className="relative">
+                          <input
+                            id="cred-pass"
+                            type={showCredPassword ? 'text' : 'password'}
+                            value={credPassword}
+                            onChange={(e) => {
+                              setCredPassword(e.target.value);
+                              if (credFeedback) setCredFeedback(null);
+                            }}
+                            placeholder={
+                              editingProvider.accountId
+                                ? 'Dejar vacío para mantener la clave actual'
+                                : 'Mín. 8 caracteres, letras y números'
+                            }
+                            className={`${ED_INPUT} !pr-11`}
+                            required={!editingProvider.accountId}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowCredPassword((v) => !v)}
+                            className="absolute right-3 top-2.5 text-[#6E5E5B] hover:text-[#3A2E2C] cursor-pointer"
+                            aria-label="Mostrar u ocultar contraseña"
+                          >
+                            {showCredPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap gap-3 mt-2 text-[11px] font-semibold">
+                          <span className={credPassword.length >= 8 ? 'text-[#4F6349]' : 'text-[#6E5E5B]'}>
+                            {credPassword.length >= 8 ? '✓' : '•'} Mín. 8 caracteres
+                          </span>
+                          <span className={/[A-Za-z]/.test(credPassword) ? 'text-[#4F6349]' : 'text-[#6E5E5B]'}>
+                            {/[A-Za-z]/.test(credPassword) ? '✓' : '•'} Incluye letras
+                          </span>
+                          <span className={/\d/.test(credPassword) ? 'text-[#4F6349]' : 'text-[#6E5E5B]'}>
+                            {/\d/.test(credPassword) ? '✓' : '•'} Incluye números
+                          </span>
+                        </div>
+                      </div>
+
+                      {credFeedback && (
+                        <div
+                          className={`${ED_INSET} p-3.5 text-xs font-semibold ${
+                            credFeedback.type === 'ok' ? 'text-[#4F6349]' : 'text-[#A1454A]'
+                          }`}
+                        >
+                          {credFeedback.text}
+                        </div>
+                      )}
+
+                      {savedCredSummary && (
+                        <div className={`${ED_INSET} p-4 space-y-2`}>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-[#4F6349]">
+                              Credenciales listas para compartir con el proveedor
+                            </span>
+                            <EditorialCopyButton text={savedCredSummary} label="Copiar todo" />
+                          </div>
+                          <p className="text-xs font-mono text-[#3A2E2C] break-all">{savedCredSummary}</p>
+                        </div>
+                      )}
+
+                      <div className="flex justify-end gap-2.5 pt-2 border-t border-[#EBDCD6]">
+                        <button type="button" onClick={() => setEditorOpen(false)} className={ED_BTN}>
+                          Cerrar
+                        </button>
+                        <button type="submit" disabled={savingCreds} className={ED_BTN_PRIMARY}>
+                          {savingCreds ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}
+                          <span>
+                            {editingProvider.accountId ? 'Actualizar acceso' : 'Crear acceso para proveedor'}
+                          </span>
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      <ConfirmModal
+      <EditorialConfirmModal
         open={Boolean(confirmState)}
         title={
           confirmState?.type === 'delete_provider'

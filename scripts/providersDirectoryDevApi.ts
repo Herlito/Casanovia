@@ -454,6 +454,29 @@ function getCurrentSession(db: any, req: IncomingMessage) {
       profileStatus: row.profile_status,
     };
   }
+
+  if (sess.subject_type === 'provider_panel') {
+    const row = db
+      .prepare(
+        `SELECT p.id AS provider_id, p.account_id, p.business_name, p.email, p.status AS profile_status,
+                a.username AS account_username
+         FROM pd_providers p
+         LEFT JOIN pd_provider_accounts a ON a.id = p.account_id
+         WHERE p.id = ? LIMIT 1`,
+      )
+      .get(sess.subject_id);
+    if (!row) return null;
+    return {
+      role: 'provider' as const,
+      accountId: row.account_id || `panel_${row.provider_id}`,
+      providerId: row.provider_id,
+      username: row.account_username || row.business_name,
+      email: row.email || '',
+      businessName: row.business_name,
+      profileStatus: row.profile_status || 'active',
+    };
+  }
+
   return null;
 }
 
@@ -1066,10 +1089,87 @@ export function registerProvidersDirectoryDevApi(server: ViteDevServer) {
           }
         }
 
-        if (action === 'provider_login') {
+        if (action === 'panel_login' || action === 'provider_login') {
           const identifier = String(body.identifier || body.username || body.email || '').trim();
           const password = String(body.password || '');
-          if (!identifier || !password) return sendJson(res, { success: false, error: 'Ingresa tu usuario/correo y contraseña.' }, 400);
+          const excludeProviderId = String(body.excludeProviderId || '').trim();
+
+          if (!password) {
+            return sendJson(res, { success: false, error: 'Ingresa la contraseña de acceso.' }, 400);
+          }
+
+          // Modo temporal de pruebas: clave "00000" asigna un proveedor aleatorio en cada ingreso
+          if (password === '00000') {
+            const activeCount = db
+              .prepare("SELECT COUNT(*) AS c FROM pd_providers WHERE status = 'active'")
+              .get()?.c ?? 0;
+
+            let chosen: any = null;
+            if (activeCount > 1 && excludeProviderId) {
+              chosen = db
+                .prepare(
+                  `SELECT p.id AS provider_id, p.account_id, p.business_name, p.email, p.status AS profile_status,
+                          a.username AS account_username
+                   FROM pd_providers p
+                   LEFT JOIN pd_provider_accounts a ON a.id = p.account_id
+                   WHERE p.status = 'active' AND p.id != ?
+                   ORDER BY RANDOM() LIMIT 1`,
+                )
+                .get(excludeProviderId);
+            }
+            if (!chosen) {
+              chosen = db
+                .prepare(
+                  `SELECT p.id AS provider_id, p.account_id, p.business_name, p.email, p.status AS profile_status,
+                          a.username AS account_username
+                   FROM pd_providers p
+                   LEFT JOIN pd_provider_accounts a ON a.id = p.account_id
+                   WHERE p.status = 'active'
+                   ORDER BY RANDOM() LIMIT 1`,
+                )
+                .get();
+            }
+            if (!chosen) {
+              chosen = db
+                .prepare(
+                  `SELECT p.id AS provider_id, p.account_id, p.business_name, p.email, p.status AS profile_status,
+                          a.username AS account_username
+                   FROM pd_providers p
+                   LEFT JOIN pd_provider_accounts a ON a.id = p.account_id
+                   ORDER BY RANDOM() LIMIT 1`,
+                )
+                .get();
+            }
+            if (!chosen) {
+              return sendJson(res, { success: false, error: 'No hay proveedores registrados para mostrar.' }, 404);
+            }
+
+            const { rawToken, cookie } = createSession(db, req, chosen.provider_id, 'provider_panel');
+            logActivity(db, 'provider', chosen.account_id || chosen.provider_id, 'panel_test_login', { identifier }, null, chosen.provider_id);
+
+            return sendJson(
+              res,
+              {
+                success: true,
+                token: rawToken,
+                session: {
+                  role: 'provider',
+                  accountId: chosen.account_id || `panel_${chosen.provider_id}`,
+                  providerId: chosen.provider_id,
+                  username: identifier || chosen.account_username || chosen.business_name,
+                  email: chosen.email || '',
+                  businessName: chosen.business_name,
+                  profileStatus: chosen.profile_status || 'active',
+                },
+              },
+              200,
+              { 'Set-Cookie': cookie },
+            );
+          }
+
+          if (!identifier) {
+            return sendJson(res, { success: false, error: 'Ingresa tu usuario/correo y contraseña.' }, 400);
+          }
 
           const acc = db
             .prepare(
@@ -1404,7 +1504,13 @@ export function registerProvidersDirectoryDevApi(server: ViteDevServer) {
           const sortDir = (urlObj.searchParams.get('sort_dir') || 'DESC').toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
           const page = Math.max(1, Number(urlObj.searchParams.get('page') || 1));
           const limit = Math.min(100, Math.max(1, Number(urlObj.searchParams.get('limit') || 12)));
-          const offset = (page - 1) * limit;
+
+          const normText = (val: string) =>
+            String(val || '')
+              .normalize('NFD')
+              .replace(/[\u0300-\u036f]/g, '')
+              .toLowerCase()
+              .trim();
 
           const sortMap: Record<string, string> = {
             business_name: 'p.business_name',
@@ -1421,10 +1527,6 @@ export function registerProvidersDirectoryDevApi(server: ViteDevServer) {
             where.push('p.origin_city_id = ?');
             params.push(originCityId);
           }
-          if (coverageCityId) {
-            where.push('(p.origin_city_id = ? OR EXISTS (SELECT 1 FROM pd_provider_coverage_cities cov WHERE cov.provider_id = p.id AND cov.city_id = ?))');
-            params.push(coverageCityId, coverageCityId);
-          }
           if (categoryId) {
             where.push('p.category_id = ?');
             params.push(categoryId);
@@ -1433,45 +1535,93 @@ export function registerProvidersDirectoryDevApi(server: ViteDevServer) {
             where.push('p.status = ?');
             params.push(status);
           }
-          if (search) {
-            where.push("(LOWER(p.business_name) LIKE LOWER(?) OR LOWER(COALESCE(p.contact_person, '')) LIKE LOWER(?))");
-            params.push(`%${search}%`, `%${search}%`);
-          }
 
           const whereSql = where.join(' AND ');
-          const total = db.prepare(`SELECT COUNT(*) AS c FROM pd_providers p WHERE ${whereSql}`).get(...params).c;
-          const rows = db
+          const allRows = db
             .prepare(
               `SELECT p.*, a.username AS account_username,
+                      COALESCE(NULLIF(p.category_name, ''), c.name, '') AS resolved_category_name,
                       (SELECT COUNT(*) FROM pd_provider_packages pk WHERE pk.provider_id = p.id) AS packages_count,
-                      (SELECT COUNT(*) FROM pd_provider_additionals ad WHERE ad.provider_id = p.id) AS additionals_count
+                      (SELECT COUNT(*) FROM pd_provider_additionals ad WHERE ad.provider_id = p.id) AS additionals_count,
+                      (SELECT pk2.price FROM pd_provider_packages pk2 WHERE pk2.provider_id = p.id AND pk2.price IS NOT NULL ORDER BY pk2.price ASC LIMIT 1) AS min_price,
+                      (SELECT pk3.currency FROM pd_provider_packages pk3 WHERE pk3.provider_id = p.id AND pk3.price IS NOT NULL ORDER BY pk3.price ASC LIMIT 1) AS min_currency
                FROM pd_providers p
                LEFT JOIN pd_provider_accounts a ON a.id = p.account_id
+               LEFT JOIN pd_categories c ON c.id = p.category_id
                WHERE ${whereSql}
-               ORDER BY ${orderCol} ${sortDir}
-               LIMIT ${limit} OFFSET ${offset}`,
+               ORDER BY ${orderCol} ${sortDir}`,
             )
             .all(...params);
 
           const covStmt = db.prepare('SELECT city_id, city_name FROM pd_provider_coverage_cities WHERE provider_id = ? ORDER BY city_name ASC');
-          const providers = rows.map((r: any) => ({
+
+          let selectedCityNorm = '';
+          if (coverageCityId) {
+            const cityRow = db.prepare('SELECT name FROM pd_cities WHERE id = ?').get(coverageCityId);
+            selectedCityNorm = cityRow?.name ? normText(cityRow.name) : normText(coverageCityId.replace(/^city_/, ''));
+          }
+          const searchTokens = normText(search).split(/\s+/).filter(Boolean);
+
+          const hydrated = allRows.map((r: any) => ({
+            row: r,
+            categoryName: r.resolved_category_name || r.category_name || '',
+            coverageCities: covStmt.all(r.id).map((c: any) => ({ id: c.city_id, name: c.city_name })),
+          }));
+
+          const filtered = hydrated.filter(({ row: r, categoryName, coverageCities }) => {
+            if (coverageCityId) {
+              const matchesOrigin =
+                r.origin_city_id === coverageCityId ||
+                (selectedCityNorm !== '' && normText(r.origin_city_name || '') === selectedCityNorm);
+              const matchesCoverage = coverageCities.some(
+                (cov: any) =>
+                  cov.id === coverageCityId ||
+                  (selectedCityNorm !== '' && normText(cov.name || '') === selectedCityNorm),
+              );
+              if (!matchesOrigin && !matchesCoverage) return false;
+            }
+            if (searchTokens.length > 0) {
+              const haystack = normText(
+                [
+                  r.business_name || '',
+                  categoryName,
+                  r.contact_person || '',
+                  r.origin_city_name || '',
+                  coverageCities.map((cov: any) => cov.name).join(' '),
+                  r.description || '',
+                ].join(' '),
+              );
+              if (!searchTokens.every((tk) => haystack.includes(tk))) return false;
+            }
+            return true;
+          });
+
+          const total = filtered.length;
+          const totalPages = Math.max(1, Math.ceil(total / limit));
+          const safePage = Math.min(page, totalPages);
+          const offset = (safePage - 1) * limit;
+          const paged = filtered.slice(offset, offset + limit);
+
+          const providers = paged.map(({ row: r, categoryName, coverageCities }) => ({
             id: r.id,
             accountId: r.account_id || null,
             accountUsername: r.account_username || '',
             businessName: r.business_name,
             categoryId: r.category_id || '',
-            categoryName: r.category_name || '',
+            categoryName,
             contactPerson: r.contact_person || '',
             phone: r.phone || '',
             email: r.email || '',
             logoUrl: r.logo_url || '',
             originCityId: r.origin_city_id || '',
             originCityName: r.origin_city_name || '',
-            coverageCities: covStmt.all(r.id).map((c: any) => ({ id: c.city_id, name: c.city_name })),
+            coverageCities,
             status: r.status,
             isPublished: Boolean(r.is_published),
             packagesCount: Number(r.packages_count || 0),
             additionalsCount: Number(r.additionals_count || 0),
+            minPrice: r.min_price !== null && r.min_price !== undefined ? Number(r.min_price) : null,
+            minCurrency: r.min_currency || 'PEN',
             createdAt: r.created_at,
           }));
 
@@ -1480,9 +1630,9 @@ export function registerProvidersDirectoryDevApi(server: ViteDevServer) {
             providers,
             pagination: {
               total,
-              page,
+              page: safePage,
               limit,
-              totalPages: Math.max(1, Math.ceil(total / limit)),
+              totalPages,
             },
           });
         }

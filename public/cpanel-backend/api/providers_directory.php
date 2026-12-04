@@ -485,7 +485,19 @@ if ($method === 'GET') {
         $sortDir = strtoupper($_GET['sort_dir'] ?? 'DESC') === 'ASC' ? 'ASC' : 'DESC';
         $page = max(1, (int)($_GET['page'] ?? 1));
         $limit = min(100, max(1, (int)($_GET['limit'] ?? 12)));
-        $offset = ($page - 1) * $limit;
+
+        $normText = function (string $val): string {
+            $map = [
+                'Á' => 'a', 'À' => 'a', 'Ä' => 'a', 'Â' => 'a', 'á' => 'a', 'à' => 'a', 'ä' => 'a', 'â' => 'a',
+                'É' => 'e', 'È' => 'e', 'Ë' => 'e', 'Ê' => 'e', 'é' => 'e', 'è' => 'e', 'ë' => 'e', 'ê' => 'e',
+                'Í' => 'i', 'Ì' => 'i', 'Ï' => 'i', 'Î' => 'i', 'í' => 'i', 'ì' => 'i', 'ï' => 'i', 'î' => 'i',
+                'Ó' => 'o', 'Ò' => 'o', 'Ö' => 'o', 'Ô' => 'o', 'ó' => 'o', 'ò' => 'o', 'ö' => 'o', 'ô' => 'o',
+                'Ú' => 'u', 'Ù' => 'u', 'Ü' => 'u', 'Û' => 'u', 'ú' => 'u', 'ù' => 'u', 'ü' => 'u', 'û' => 'u',
+                'Ñ' => 'n', 'ñ' => 'n',
+            ];
+            $replaced = strtr(trim($val), $map);
+            return function_exists('mb_strtolower') ? mb_strtolower($replaced, 'UTF-8') : strtolower($replaced);
+        };
 
         $sortMap = [
             'business_name' => 'p.business_name',
@@ -502,11 +514,6 @@ if ($method === 'GET') {
             $where[] = 'p.origin_city_id = ?';
             $params[] = $originCityId;
         }
-        if ($coverageCityId !== '') {
-            $where[] = '(p.origin_city_id = ? OR EXISTS (SELECT 1 FROM pd_provider_coverage_cities cov WHERE cov.provider_id = p.id AND cov.city_id = ?))';
-            $params[] = $coverageCityId;
-            $params[] = $coverageCityId;
-        }
         if ($categoryId !== '') {
             $where[] = 'p.category_id = ?';
             $params[] = $categoryId;
@@ -515,66 +522,121 @@ if ($method === 'GET') {
             $where[] = 'p.status = ?';
             $params[] = $status;
         }
-        if ($search !== '') {
-            $where[] = '(LOWER(p.business_name) LIKE LOWER(?) OR LOWER(COALESCE(p.contact_person, \'\')) LIKE LOWER(?))';
-            $params[] = '%' . $search . '%';
-            $params[] = '%' . $search . '%';
-        }
 
         $whereSql = implode(' AND ', $where);
-        $countStmt = $pdo->prepare("SELECT COUNT(*) AS c FROM pd_providers p WHERE {$whereSql}");
-        $countStmt->execute($params);
-        $total = (int)($countStmt->fetch()['c'] ?? 0);
-
         $sql = "
             SELECT p.*, a.username AS account_username,
+                   COALESCE(NULLIF(p.category_name, ''), c.name, '') AS resolved_category_name,
                    (SELECT COUNT(*) FROM pd_provider_packages pk WHERE pk.provider_id = p.id) AS packages_count,
-                   (SELECT COUNT(*) FROM pd_provider_additionals ad WHERE ad.provider_id = p.id) AS additionals_count
+                   (SELECT COUNT(*) FROM pd_provider_additionals ad WHERE ad.provider_id = p.id) AS additionals_count,
+                   (SELECT pk2.price FROM pd_provider_packages pk2 WHERE pk2.provider_id = p.id AND pk2.price IS NOT NULL ORDER BY pk2.price ASC LIMIT 1) AS min_price,
+                   (SELECT pk3.currency FROM pd_provider_packages pk3 WHERE pk3.provider_id = p.id AND pk3.price IS NOT NULL ORDER BY pk3.price ASC LIMIT 1) AS min_currency
             FROM pd_providers p
             LEFT JOIN pd_provider_accounts a ON a.id = p.account_id
+            LEFT JOIN pd_categories c ON c.id = p.category_id
             WHERE {$whereSql}
             ORDER BY {$orderCol} {$sortDir}
-            LIMIT {$limit} OFFSET {$offset}
         ";
         $listStmt = $pdo->prepare($sql);
         $listStmt->execute($params);
         $rows = $listStmt->fetchAll();
 
+        $selectedCityNorm = '';
+        if ($coverageCityId !== '') {
+            $cityStmt = $pdo->prepare("SELECT name FROM pd_cities WHERE id = ? LIMIT 1");
+            $cityStmt->execute([$coverageCityId]);
+            $cityRow = $cityStmt->fetch();
+            $selectedCityNorm = $cityRow && !empty($cityRow['name'])
+                ? $normText((string)$cityRow['name'])
+                : $normText((string)preg_replace('/^city_/', '', $coverageCityId));
+        }
+
+        $searchNorm = $normText($search);
+        $searchTokens = $searchNorm !== '' ? array_values(array_filter(preg_split('/\s+/', $searchNorm))) : [];
+
         $covStmt = $pdo->prepare("SELECT city_id, city_name FROM pd_provider_coverage_cities WHERE provider_id = ? ORDER BY city_name ASC");
-        $items = [];
+        $filteredItems = [];
         foreach ($rows as $r) {
             $covStmt->execute([$r['id']]);
             $covs = $covStmt->fetchAll();
-            $items[] = [
+            $covList = array_map(fn($c) => ['id' => $c['city_id'], 'name' => $c['city_name']], $covs);
+            $catName = (string)($r['resolved_category_name'] ?? $r['category_name'] ?? '');
+
+            if ($coverageCityId !== '') {
+                $matchesOrigin = ((string)($r['origin_city_id'] ?? '') === $coverageCityId)
+                    || ($selectedCityNorm !== '' && $normText((string)($r['origin_city_name'] ?? '')) === $selectedCityNorm);
+                $matchesCov = false;
+                foreach ($covList as $cov) {
+                    if ($cov['id'] === $coverageCityId || ($selectedCityNorm !== '' && $normText((string)$cov['name']) === $selectedCityNorm)) {
+                        $matchesCov = true;
+                        break;
+                    }
+                }
+                if (!$matchesOrigin && !$matchesCov) {
+                    continue;
+                }
+            }
+
+            if (count($searchTokens) > 0) {
+                $covNames = implode(' ', array_map(fn($c) => $c['name'], $covList));
+                $haystack = $normText(
+                    ((string)($r['business_name'] ?? '')) . ' ' .
+                    $catName . ' ' .
+                    ((string)($r['contact_person'] ?? '')) . ' ' .
+                    ((string)($r['origin_city_name'] ?? '')) . ' ' .
+                    $covNames . ' ' .
+                    ((string)($r['description'] ?? ''))
+                );
+                $allMatched = true;
+                foreach ($searchTokens as $tk) {
+                    if (strpos($haystack, $tk) === false) {
+                        $allMatched = false;
+                        break;
+                    }
+                }
+                if (!$allMatched) {
+                    continue;
+                }
+            }
+
+            $filteredItems[] = [
                 'id' => $r['id'],
                 'accountId' => $r['account_id'] ?: null,
                 'accountUsername' => $r['account_username'] ?? '',
                 'businessName' => $r['business_name'],
                 'categoryId' => $r['category_id'] ?? '',
-                'categoryName' => $r['category_name'] ?? '',
+                'categoryName' => $catName,
                 'contactPerson' => $r['contact_person'] ?? '',
                 'phone' => $r['phone'] ?? '',
                 'email' => $r['email'] ?? '',
                 'logoUrl' => $r['logo_url'] ?? '',
                 'originCityId' => $r['origin_city_id'] ?? '',
                 'originCityName' => $r['origin_city_name'] ?? '',
-                'coverageCities' => array_map(fn($c) => ['id' => $c['city_id'], 'name' => $c['city_name']], $covs),
+                'coverageCities' => $covList,
                 'status' => $r['status'],
                 'isPublished' => (bool)$r['is_published'],
                 'packagesCount' => (int)$r['packages_count'],
                 'additionalsCount' => (int)$r['additionals_count'],
+                'minPrice' => $r['min_price'] !== null ? (float)$r['min_price'] : null,
+                'minCurrency' => $r['min_currency'] ?: 'PEN',
                 'createdAt' => $r['created_at'],
             ];
         }
+
+        $total = count($filteredItems);
+        $totalPages = max(1, (int)ceil($total / $limit));
+        $safePage = min($page, $totalPages);
+        $offset = ($safePage - 1) * $limit;
+        $items = array_slice($filteredItems, $offset, $limit);
 
         pd_send_json([
             'success' => true,
             'providers' => $items,
             'pagination' => [
                 'total' => $total,
-                'page' => $page,
+                'page' => $safePage,
                 'limit' => $limit,
-                'totalPages' => max(1, (int)ceil($total / $limit)),
+                'totalPages' => $totalPages,
             ]
         ]);
     }
