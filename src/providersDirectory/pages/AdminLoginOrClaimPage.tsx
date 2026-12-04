@@ -169,16 +169,23 @@ export function AdminLoginOrClaimPage({ navigate }: { navigate: (path: string) =
           </button>
         </form>
 
-        <div className="mt-6 pt-5 border-t border-gray-300/70 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-gray-500">
+        <div className="mt-6 pt-5 border-t border-gray-300/70 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
+          <button
+            type="button"
+            onClick={() => navigate('/proveedores')}
+            className="hover:text-gray-900 underline font-semibold cursor-pointer"
+          >
+            Directorio público (/proveedores)
+          </button>
           <button
             type="button"
             onClick={() => navigate('/proveedor/login')}
             className="hover:text-gray-900 underline font-medium cursor-pointer"
           >
-            ¿Eres proveedor? Ingresar aquí
+            Portal proveedor
           </button>
           <a href="/" className="hover:text-gray-900 font-medium">
-            Ir a casanovia.pe
+            casanovia.pe
           </a>
         </div>
       </div>

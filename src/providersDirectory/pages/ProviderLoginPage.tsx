@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Briefcase, Loader2, Lock } from 'lucide-react';
+import { Briefcase, Eye, EyeOff, Loader2, Lock } from 'lucide-react';
 import { useDirectoryAuth } from '../context/DirectoryAuthContext';
 import {
   NEU_BTN_PRIMARY,
@@ -14,6 +14,7 @@ export function ProviderLoginPage({ navigate }: { navigate: (path: string) => vo
   const { loginProvider } = useDirectoryAuth();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -77,16 +78,26 @@ export function ProviderLoginPage({ navigate }: { navigate: (path: string) => vo
             <label htmlFor="prov-pass" className={NEU_LABEL}>
               Contraseña
             </label>
-            <input
-              id="prov-pass"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              className={NEU_INPUT}
-              required
-            />
+            <div className="relative">
+              <input
+                id="prov-pass"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className={`${NEU_INPUT} !pr-11`}
+                required
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute right-3 top-3 text-gray-500 hover:text-gray-900 cursor-pointer"
+                aria-label="Mostrar u ocultar contraseña"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
           </div>
 
           {error && (
@@ -101,8 +112,17 @@ export function ProviderLoginPage({ navigate }: { navigate: (path: string) => vo
           </button>
         </form>
 
-        <div className={`${NEU_INSET} p-4 mt-6 text-xs text-gray-600 leading-relaxed`}>
-          El registro de nuevos proveedores se realiza únicamente mediante un enlace de invitación emitido por CASANOVIA o compartido por otro proveedor con cupos disponibles.
+        <div className={`${NEU_INSET} p-4 mt-6 text-xs text-gray-600 leading-relaxed space-y-2`}>
+          <p>
+            El registro de nuevos proveedores se realiza únicamente mediante un enlace de invitación emitido por CASANOVIA o compartido por otro proveedor con cupos disponibles.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate('/proveedores')}
+            className="text-gray-900 font-bold underline cursor-pointer"
+          >
+            Explorar directorio público de proveedores →
+          </button>
         </div>
       </div>
     </div>

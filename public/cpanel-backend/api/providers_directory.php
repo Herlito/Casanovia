@@ -220,6 +220,131 @@ if ($method === 'GET') {
         pd_send_json(['success' => true, 'categories' => $cats, 'cities' => $cities]);
     }
 
+    if ($action === 'public_directory') {
+        $originCityId = trim((string)($_GET['origin_city_id'] ?? ''));
+        $coverageCityId = trim((string)($_GET['coverage_city_id'] ?? ''));
+        $categoryId = trim((string)($_GET['category_id'] ?? ''));
+        $search = trim((string)($_GET['search'] ?? ''));
+        $sortBy = $_GET['sort_by'] ?? 'business_name';
+        $sortDir = strtoupper($_GET['sort_dir'] ?? 'ASC') === 'DESC' ? 'DESC' : 'ASC';
+        $page = max(1, (int)($_GET['page'] ?? 1));
+        $limit = min(100, max(1, (int)($_GET['limit'] ?? 24)));
+        $offset = ($page - 1) * $limit;
+
+        $sortMap = [
+            'business_name' => 'p.business_name',
+            'category_name' => 'p.category_name',
+            'origin_city_name' => 'p.origin_city_name',
+            'created_at' => 'p.created_at',
+        ];
+        $orderCol = $sortMap[$sortBy] ?? 'p.business_name';
+
+        $where = ["p.status = 'active'", "p.is_published = 1"];
+        $params = [];
+        if ($originCityId !== '') {
+            $where[] = 'p.origin_city_id = ?';
+            $params[] = $originCityId;
+        }
+        if ($coverageCityId !== '') {
+            $where[] = '(p.origin_city_id = ? OR EXISTS (SELECT 1 FROM pd_provider_coverage_cities cov WHERE cov.provider_id = p.id AND cov.city_id = ?))';
+            $params[] = $coverageCityId;
+            $params[] = $coverageCityId;
+        }
+        if ($categoryId !== '') {
+            $where[] = 'p.category_id = ?';
+            $params[] = $categoryId;
+        }
+        if ($search !== '') {
+            $where[] = '(LOWER(p.business_name) LIKE LOWER(?) OR LOWER(COALESCE(p.category_name, \'\')) LIKE LOWER(?) OR LOWER(COALESCE(p.origin_city_name, \'\')) LIKE LOWER(?) OR LOWER(COALESCE(p.description, \'\')) LIKE LOWER(?))';
+            $like = '%' . $search . '%';
+            $params[] = $like;
+            $params[] = $like;
+            $params[] = $like;
+            $params[] = $like;
+        }
+
+        $whereSql = implode(' AND ', $where);
+        $countStmt = $pdo->prepare("SELECT COUNT(*) AS c FROM pd_providers p WHERE {$whereSql}");
+        $countStmt->execute($params);
+        $total = (int)($countStmt->fetch()['c'] ?? 0);
+
+        $catRows = $pdo->query("SELECT category_id, COUNT(*) AS c FROM pd_providers WHERE status = 'active' AND is_published = 1 AND category_id IS NOT NULL GROUP BY category_id")->fetchAll();
+        $categoryCounts = [];
+        $totalActive = 0;
+        foreach ($catRows as $cr) {
+            $categoryCounts[(string)$cr['category_id']] = (int)$cr['c'];
+            $totalActive += (int)$cr['c'];
+        }
+
+        $sql = "
+            SELECT p.*,
+                   (SELECT COUNT(*) FROM pd_provider_packages pk WHERE pk.provider_id = p.id AND pk.is_published = 1) AS packages_count,
+                   (SELECT COUNT(*) FROM pd_provider_additionals ad WHERE ad.provider_id = p.id AND ad.is_published = 1) AS additionals_count,
+                   (SELECT pk2.price FROM pd_provider_packages pk2 WHERE pk2.provider_id = p.id AND pk2.is_published = 1 AND pk2.price IS NOT NULL ORDER BY pk2.price ASC LIMIT 1) AS min_price,
+                   (SELECT pk3.currency FROM pd_provider_packages pk3 WHERE pk3.provider_id = p.id AND pk3.is_published = 1 AND pk3.price IS NOT NULL ORDER BY pk3.price ASC LIMIT 1) AS min_currency
+            FROM pd_providers p
+            WHERE {$whereSql}
+            ORDER BY {$orderCol} {$sortDir}
+            LIMIT {$limit} OFFSET {$offset}
+        ";
+        $listStmt = $pdo->prepare($sql);
+        $listStmt->execute($params);
+        $rows = $listStmt->fetchAll();
+
+        $covStmt = $pdo->prepare("SELECT city_id, city_name FROM pd_provider_coverage_cities WHERE provider_id = ? ORDER BY city_name ASC");
+        $items = [];
+        foreach ($rows as $r) {
+            $covStmt->execute([$r['id']]);
+            $covs = $covStmt->fetchAll();
+            $items[] = [
+                'id' => $r['id'],
+                'businessName' => $r['business_name'],
+                'categoryId' => $r['category_id'] ?? '',
+                'categoryName' => $r['category_name'] ?? '',
+                'contactPerson' => $r['contact_person'] ?? '',
+                'phone' => $r['phone'] ?? '',
+                'email' => $r['email'] ?? '',
+                'logoUrl' => $r['logo_url'] ?? '',
+                'description' => $r['description'] ?? '',
+                'originCityId' => $r['origin_city_id'] ?? '',
+                'originCityName' => $r['origin_city_name'] ?? '',
+                'coverageCities' => array_map(fn($c) => ['id' => $c['city_id'], 'name' => $c['city_name']], $covs),
+                'packagesCount' => (int)$r['packages_count'],
+                'additionalsCount' => (int)$r['additionals_count'],
+                'minPrice' => $r['min_price'] !== null ? (float)$r['min_price'] : null,
+                'minCurrency' => $r['min_currency'] ?: 'PEN',
+            ];
+        }
+
+        pd_send_json([
+            'success' => true,
+            'providers' => $items,
+            'categoryCounts' => $categoryCounts,
+            'totalActive' => $totalActive,
+            'pagination' => [
+                'total' => $total,
+                'page' => $page,
+                'limit' => $limit,
+                'totalPages' => max(1, (int)ceil($total / $limit)),
+            ]
+        ]);
+    }
+
+    if ($action === 'public_provider_detail') {
+        $id = trim((string)($_GET['id'] ?? ''));
+        if ($id === '') pd_send_json(['success' => false, 'error' => 'ID requerido.'], 400);
+        $provider = pd_load_full_provider($pdo, $id);
+        if (!$provider || $provider['status'] !== 'active' || !$provider['isPublished']) {
+            pd_send_json(['success' => false, 'error' => 'Proveedor no disponible.'], 404);
+        }
+        $provider['accountId'] = null;
+        $provider['accountUsername'] = '';
+        $provider['invitationCode'] = null;
+        $provider['packages'] = array_values(array_filter($provider['packages'] ?? [], fn($pk) => !empty($pk['isPublished'])));
+        $provider['additionals'] = array_values(array_filter($provider['additionals'] ?? [], fn($ad) => !empty($ad['isPublished'])));
+        pd_send_json(['success' => true, 'provider' => $provider]);
+    }
+
     // ==================== RUTAS EXCLUSIVAS DE PROVEEDOR ====================
     if ($action === 'provider_dashboard' || $action === 'provider_profile') {
         $sess = pd_require_role($pdo, 'provider');

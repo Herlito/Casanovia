@@ -6,6 +6,7 @@ import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { ProviderLoginPage } from './pages/ProviderLoginPage';
 import { ProviderRegisterPage } from './pages/ProviderRegisterPage';
 import { ProviderPortalPage } from './pages/ProviderPortalPage';
+import { PublicDirectoryPage } from './pages/PublicDirectoryPage';
 import { NEU_BTN_PRIMARY, NEU_CANVAS, NEU_CARD } from './components/NeumorphicUI';
 
 function DirectoryRouter() {
@@ -36,6 +37,11 @@ function DirectoryRouter() {
   }, []);
 
   const { pathname, search } = locationState;
+
+  // 0. Acceso libre al Directorio de Proveedores (/proveedores) sin requerir login
+  if (pathname === '/proveedores' || pathname.startsWith('/proveedores/')) {
+    return <PublicDirectoryPage navigate={navigate} />;
+  }
 
   if (loading) {
     return (

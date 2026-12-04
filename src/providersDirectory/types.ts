@@ -129,6 +129,25 @@ export interface ProviderSummary {
   createdAt: string;
 }
 
+export interface PublicProviderSummary {
+  id: string;
+  businessName: string;
+  categoryId: string;
+  categoryName: string;
+  contactPerson: string;
+  phone: string;
+  email: string;
+  logoUrl: string;
+  description: string;
+  originCityId: string;
+  originCityName: string;
+  coverageCities: CityRef[];
+  packagesCount: number;
+  additionalsCount: number;
+  minPrice: number | null;
+  minCurrency: string;
+}
+
 export interface InvitationRegisteredProvider {
   id: string;
   business_name: string;

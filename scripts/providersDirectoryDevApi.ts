@@ -1160,6 +1160,124 @@ export function registerProvidersDirectoryDevApi(server: ViteDevServer) {
           return sendJson(res, { success: true, categories, cities });
         }
 
+        if (queryAction === 'public_directory') {
+          const originCityId = (urlObj.searchParams.get('origin_city_id') || '').trim();
+          const coverageCityId = (urlObj.searchParams.get('coverage_city_id') || '').trim();
+          const categoryId = (urlObj.searchParams.get('category_id') || '').trim();
+          const search = (urlObj.searchParams.get('search') || '').trim();
+          const sortBy = urlObj.searchParams.get('sort_by') || 'business_name';
+          const sortDir = (urlObj.searchParams.get('sort_dir') || 'ASC').toUpperCase() === 'DESC' ? 'DESC' : 'ASC';
+          const page = Math.max(1, Number(urlObj.searchParams.get('page') || 1));
+          const limit = Math.min(100, Math.max(1, Number(urlObj.searchParams.get('limit') || 24)));
+          const offset = (page - 1) * limit;
+
+          const sortMap: Record<string, string> = {
+            business_name: 'p.business_name',
+            category_name: 'p.category_name',
+            origin_city_name: 'p.origin_city_name',
+            created_at: 'p.created_at',
+          };
+          const orderCol = sortMap[sortBy] || 'p.business_name';
+
+          const where = ["p.status = 'active'", 'p.is_published = 1'];
+          const params: any[] = [];
+          if (originCityId) {
+            where.push('p.origin_city_id = ?');
+            params.push(originCityId);
+          }
+          if (coverageCityId) {
+            where.push('(p.origin_city_id = ? OR EXISTS (SELECT 1 FROM pd_provider_coverage_cities cov WHERE cov.provider_id = p.id AND cov.city_id = ?))');
+            params.push(coverageCityId, coverageCityId);
+          }
+          if (categoryId) {
+            where.push('p.category_id = ?');
+            params.push(categoryId);
+          }
+          if (search) {
+            where.push("(LOWER(p.business_name) LIKE LOWER(?) OR LOWER(COALESCE(p.category_name, '')) LIKE LOWER(?) OR LOWER(COALESCE(p.origin_city_name, '')) LIKE LOWER(?) OR LOWER(COALESCE(p.description, '')) LIKE LOWER(?))");
+            const like = `%${search}%`;
+            params.push(like, like, like, like);
+          }
+
+          const whereSql = where.join(' AND ');
+          const total = db.prepare(`SELECT COUNT(*) AS c FROM pd_providers p WHERE ${whereSql}`).get(...params).c;
+
+          const catRows = db
+            .prepare("SELECT category_id, COUNT(*) AS c FROM pd_providers WHERE status = 'active' AND is_published = 1 AND category_id IS NOT NULL GROUP BY category_id")
+            .all();
+          const categoryCounts: Record<string, number> = {};
+          let totalActive = 0;
+          for (const cr of catRows) {
+            categoryCounts[String(cr.category_id)] = Number(cr.c);
+            totalActive += Number(cr.c);
+          }
+
+          const rows = db
+            .prepare(
+              `SELECT p.*,
+                      (SELECT COUNT(*) FROM pd_provider_packages pk WHERE pk.provider_id = p.id AND pk.is_published = 1) AS packages_count,
+                      (SELECT COUNT(*) FROM pd_provider_additionals ad WHERE ad.provider_id = p.id AND ad.is_published = 1) AS additionals_count,
+                      (SELECT pk2.price FROM pd_provider_packages pk2 WHERE pk2.provider_id = p.id AND pk2.is_published = 1 AND pk2.price IS NOT NULL ORDER BY pk2.price ASC LIMIT 1) AS min_price,
+                      (SELECT pk3.currency FROM pd_provider_packages pk3 WHERE pk3.provider_id = p.id AND pk3.is_published = 1 AND pk3.price IS NOT NULL ORDER BY pk3.price ASC LIMIT 1) AS min_currency
+               FROM pd_providers p
+               WHERE ${whereSql}
+               ORDER BY ${orderCol} ${sortDir}
+               LIMIT ${limit} OFFSET ${offset}`,
+            )
+            .all(...params);
+
+          const covStmt = db.prepare('SELECT city_id, city_name FROM pd_provider_coverage_cities WHERE provider_id = ? ORDER BY city_name ASC');
+          const providers = rows.map((r: any) => ({
+            id: r.id,
+            businessName: r.business_name,
+            categoryId: r.category_id || '',
+            categoryName: r.category_name || '',
+            contactPerson: r.contact_person || '',
+            phone: r.phone || '',
+            email: r.email || '',
+            logoUrl: r.logo_url || '',
+            description: r.description || '',
+            originCityId: r.origin_city_id || '',
+            originCityName: r.origin_city_name || '',
+            coverageCities: covStmt.all(r.id).map((c: any) => ({ id: c.city_id, name: c.city_name })),
+            packagesCount: Number(r.packages_count || 0),
+            additionalsCount: Number(r.additionals_count || 0),
+            minPrice: r.min_price !== null && r.min_price !== undefined ? Number(r.min_price) : null,
+            minCurrency: r.min_currency || 'PEN',
+          }));
+
+          return sendJson(res, {
+            success: true,
+            providers,
+            categoryCounts,
+            totalActive,
+            pagination: {
+              total,
+              page,
+              limit,
+              totalPages: Math.max(1, Math.ceil(total / limit)),
+            },
+          });
+        }
+
+        if (queryAction === 'public_provider_detail') {
+          const id = (urlObj.searchParams.get('id') || '').trim();
+          if (!id) return sendJson(res, { success: false, error: 'ID requerido.' }, 400);
+          const provider = loadFullProvider(db, id);
+          if (!provider || provider.status !== 'active' || !provider.isPublished) {
+            return sendJson(res, { success: false, error: 'Proveedor no disponible.' }, 404);
+          }
+          const sanitized = {
+            ...provider,
+            accountId: null,
+            accountUsername: '',
+            invitationCode: null,
+            packages: provider.packages.filter((pk: any) => pk.isPublished),
+            additionals: provider.additionals.filter((ad: any) => ad.isPublished),
+          };
+          return sendJson(res, { success: true, provider: sanitized });
+        }
+
         // Provider GET routes
         if (queryAction === 'provider_dashboard' || queryAction === 'provider_profile') {
           const sess = getCurrentSession(db, req);

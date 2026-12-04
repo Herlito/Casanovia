@@ -798,6 +798,10 @@ export function AdminDashboardPage({
           </div>
 
           <div className="flex items-center gap-2.5">
+            <button type="button" onClick={() => navigate('/proveedores')} className={`${NEU_BTN} text-xs px-3 py-2`}>
+              <Eye className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Ver /proveedores</span>
+            </button>
             <button type="button" onClick={openCreateEditor} className={NEU_BTN_PRIMARY}>
               <Plus className="w-4 h-4" />
               <span className="hidden sm:inline">Registrar proveedor</span>

@@ -12,6 +12,7 @@ import type {
   ProviderProfile,
   ProviderStatus,
   ProviderSummary,
+  PublicProviderSummary,
 } from '../types';
 
 let inMemoryAuthToken: string | null = null;
@@ -186,13 +187,39 @@ export const directoryApi = {
     return res.url;
   },
 
-  // ---- CATÁLOGOS ----
+  // ---- CATÁLOGOS Y DIRECTORIO PÚBLICO ----
   async getPublicCatalogs() {
     return requestJson<{
       success: true;
       categories: DirectoryCategory[];
       cities: DirectoryCity[];
     }>('/api/providers_directory.php?action=public_catalogs');
+  },
+
+  async getPublicDirectory(filters: ProviderListFilters = {}) {
+    const qs = new URLSearchParams({ action: 'public_directory' });
+    if (filters.originCityId) qs.set('origin_city_id', filters.originCityId);
+    if (filters.coverageCityId) qs.set('coverage_city_id', filters.coverageCityId);
+    if (filters.categoryId) qs.set('category_id', filters.categoryId);
+    if (filters.search) qs.set('search', filters.search);
+    if (filters.sortBy) qs.set('sort_by', filters.sortBy);
+    if (filters.sortDir) qs.set('sort_dir', filters.sortDir);
+    if (filters.page) qs.set('page', String(filters.page));
+    if (filters.limit) qs.set('limit', String(filters.limit));
+
+    return requestJson<{
+      success: true;
+      providers: PublicProviderSummary[];
+      categoryCounts: Record<string, number>;
+      totalActive: number;
+      pagination: PaginationInfo;
+    }>(`/api/providers_directory.php?${qs.toString()}`);
+  },
+
+  async getPublicProviderDetail(id: string) {
+    return requestJson<{ success: true; provider: ProviderProfile }>(
+      `/api/providers_directory.php?action=public_provider_detail&id=${encodeURIComponent(id)}`,
+    );
   },
 
   // ---- PORTAL PROVEEDOR ----
