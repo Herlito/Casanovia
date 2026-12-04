@@ -7340,6 +7340,13 @@ export const TEMP_DEMO_PROVIDERS: ProviderProfile[] = [
   }
 ];
 
+const normQueryText = (val: string) =>
+  String(val || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+
 export function queryTempDemoDirectory(filters: ProviderListFilters = {}): {
   success: true;
   providers: PublicProviderSummary[];
@@ -7355,19 +7362,33 @@ export function queryTempDemoDirectory(filters: ProviderListFilters = {}): {
   if (filters.categoryId) list = list.filter((p) => p.categoryId === filters.categoryId);
   if (filters.originCityId) list = list.filter((p) => p.originCityId === filters.originCityId);
   if (filters.coverageCityId) {
+    const cityRef = TEMP_DEMO_CITIES.find((c) => c.id === filters.coverageCityId);
+    const cityNorm = normQueryText(cityRef?.name || filters.coverageCityId.replace(/^city_/, ''));
     list = list.filter(
-      (p) => p.originCityId === filters.coverageCityId || p.coverageCities.some((c) => c.id === filters.coverageCityId),
+      (p) =>
+        p.originCityId === filters.coverageCityId ||
+        (cityNorm !== '' && normQueryText(p.originCityName) === cityNorm) ||
+        p.coverageCities.some(
+          (c) => c.id === filters.coverageCityId || (cityNorm !== '' && normQueryText(c.name) === cityNorm),
+        ),
     );
   }
   if (filters.search) {
-    const q = filters.search.toLowerCase();
-    list = list.filter(
-      (p) =>
-        p.businessName.toLowerCase().includes(q) ||
-        p.categoryName.toLowerCase().includes(q) ||
-        p.originCityName.toLowerCase().includes(q) ||
-        p.description.toLowerCase().includes(q),
-    );
+    const tokens = normQueryText(filters.search).split(/\s+/).filter(Boolean);
+    if (tokens.length > 0) {
+      list = list.filter((p) => {
+        const haystack = normQueryText(
+          [
+            p.businessName,
+            p.categoryName,
+            p.originCityName,
+            p.coverageCities.map((c) => c.name).join(' '),
+            p.description,
+          ].join(' '),
+        );
+        return tokens.every((tk) => haystack.includes(tk));
+      });
+    }
   }
   const sortBy = filters.sortBy || 'business_name';
   const dir = filters.sortDir === 'DESC' ? -1 : 1;
@@ -7378,7 +7399,9 @@ export function queryTempDemoDirectory(filters: ProviderListFilters = {}): {
   const page = Math.max(1, filters.page || 1);
   const limit = Math.max(1, filters.limit || 24);
   const total = list.length;
-  const slice = list.slice((page - 1) * limit, page * limit);
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const safePage = Math.min(page, totalPages);
+  const slice = list.slice((safePage - 1) * limit, safePage * limit);
   const providers: PublicProviderSummary[] = slice.map((p) => {
     const priced = p.packages.filter((pk) => pk.price !== null).sort((a, b) => (a.price || 0) - (b.price || 0));
     return {
@@ -7407,9 +7430,9 @@ export function queryTempDemoDirectory(filters: ProviderListFilters = {}): {
     totalActive: TEMP_DEMO_PROVIDERS.length,
     pagination: {
       total,
-      page,
+      page: safePage,
       limit,
-      totalPages: Math.max(1, Math.ceil(total / limit)),
+      totalPages,
     },
   };
 }

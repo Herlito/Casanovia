@@ -22,7 +22,6 @@ import {
   Music,
   Package,
   PartyPopper,
-  RotateCcw,
   ScrollText,
   Search,
   Sparkles,
@@ -193,11 +192,8 @@ export function PublicDirectoryPage({ navigate }: { navigate: (path: string) => 
 
   const [categoryFilter, setCategoryFilter] = useState('');
   const [coverageCityFilter, setCoverageCityFilter] = useState('');
-  const [originCityFilter, setOriginCityFilter] = useState('');
   const [searchFilter, setSearchFilter] = useState('');
   const [bannerKeyword, setBannerKeyword] = useState('');
-  const [sortBy, setSortBy] = useState<'business_name' | 'origin_city_name' | 'created_at'>('business_name');
-  const [sortDir, setSortDir] = useState<'ASC' | 'DESC'>('ASC');
   const [page, setPage] = useState(1);
   const [showAllCategories, setShowAllCategories] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -223,10 +219,9 @@ export function PublicDirectoryPage({ navigate }: { navigate: (path: string) => 
       const res = await directoryApi.getPublicDirectory({
         categoryId: categoryFilter || undefined,
         coverageCityId: coverageCityFilter || undefined,
-        originCityId: originCityFilter || undefined,
         search: searchFilter.trim() || undefined,
-        sortBy,
-        sortDir,
+        sortBy: 'business_name',
+        sortDir: 'ASC',
         page,
         limit: 12,
       });
@@ -239,7 +234,7 @@ export function PublicDirectoryPage({ navigate }: { navigate: (path: string) => 
     } finally {
       setLoading(false);
     }
-  }, [categoryFilter, coverageCityFilter, originCityFilter, searchFilter, sortBy, sortDir, page]);
+  }, [categoryFilter, coverageCityFilter, searchFilter, page]);
 
   useEffect(() => {
     void loadDirectory();
@@ -270,14 +265,13 @@ export function PublicDirectoryPage({ navigate }: { navigate: (path: string) => 
   const resetFilters = () => {
     setCategoryFilter('');
     setCoverageCityFilter('');
-    setOriginCityFilter('');
     setSearchFilter('');
     setBannerKeyword('');
     setPage(1);
   };
 
   const handleSelectCategory = (catId: string, scroll = true) => {
-    setCategoryFilter(catId);
+    setCategoryFilter((prev) => (prev === catId ? '' : catId));
     setPage(1);
     if (scroll) {
       scrollToSection('directorio-explorar');
@@ -297,17 +291,8 @@ export function PublicDirectoryPage({ navigate }: { navigate: (path: string) => 
     return showAllCategories ? categories : categories.slice(0, 12);
   }, [categories, showAllCategories]);
 
-  const featuredPillCategories = useMemo(() => {
-    const firstFive = categories.slice(0, 5);
-    if (categoryFilter && !firstFive.some((c) => c.id === categoryFilter)) {
-      const activeCat = categories.find((c) => c.id === categoryFilter);
-      if (activeCat) return [...firstFive.slice(0, 4), activeCat];
-    }
-    return firstFive;
-  }, [categories, categoryFilter]);
-
   const hasActiveFilters = Boolean(
-    categoryFilter || coverageCityFilter || originCityFilter || searchFilter.trim()
+    categoryFilter || coverageCityFilter || searchFilter.trim()
   );
 
   const popularFooterCities = ['Lima', 'Arequipa', 'Cusco', 'Trujillo', 'Piura'];
@@ -511,7 +496,7 @@ export function PublicDirectoryPage({ navigate }: { navigate: (path: string) => 
 
               <div className="hidden sm:block w-px h-7 bg-[#E8D8D2] shrink-0" aria-hidden="true" />
 
-              <div className="flex-1 flex items-center px-3 sm:px-4">
+              <div className="flex-1 flex items-center px-3 sm:px-4 gap-1.5">
                 <input
                   type="text"
                   value={searchFilter}
@@ -519,9 +504,22 @@ export function PublicDirectoryPage({ navigate }: { navigate: (path: string) => 
                     setSearchFilter(e.target.value);
                     setPage(1);
                   }}
-                  placeholder="Busca por rubro, empresa o servicio..."
+                  placeholder="Busca por rubro o nombre del proveedor..."
                   className="w-full bg-transparent text-sm text-[#443836] placeholder:text-[#9A8B87] focus:outline-none py-2"
                 />
+                {searchFilter && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchFilter('');
+                      setPage(1);
+                    }}
+                    aria-label="Limpiar búsqueda"
+                    className="w-6 h-6 rounded-full text-[#8B7B77] hover:bg-[#F3E4DF] hover:text-[#443836] flex items-center justify-center shrink-0 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
 
               <button
@@ -607,155 +605,36 @@ export function PublicDirectoryPage({ navigate }: { navigate: (path: string) => 
               })}
             </div>
 
-            {categories.length > 12 && (
-              <div className="text-center">
-                <button
-                  type="button"
-                  onClick={() => setShowAllCategories((prev) => !prev)}
-                  className="inline-flex items-center justify-center px-8 py-2.5 rounded-full bg-[#BA8F88] hover:bg-[#A57972] text-white text-xs sm:text-sm font-semibold tracking-wide shadow-[0_4px_14px_rgba(186,143,136,0.28)] transition-colors cursor-pointer"
-                >
-                  {showAllCategories
-                    ? 'Mostrar rubros principales'
-                    : `Ver todos los rubros (${categories.length})`}
-                </button>
+            {(categories.length > 12 || hasActiveFilters) && (
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                {categories.length > 12 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllCategories((prev) => !prev)}
+                    className="inline-flex items-center justify-center px-8 py-2.5 rounded-full bg-[#BA8F88] hover:bg-[#A57972] text-white text-xs sm:text-sm font-semibold tracking-wide shadow-[0_4px_14px_rgba(186,143,136,0.28)] transition-colors cursor-pointer"
+                  >
+                    {showAllCategories
+                      ? 'Mostrar rubros principales'
+                      : `Ver todos los rubros (${categories.length})`}
+                  </button>
+                )}
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    className="inline-flex items-center justify-center px-6 py-2.5 rounded-full border border-[#D7C2BC] bg-[#FFFDFB] hover:bg-[#F3E4DF] text-[#5C4B48] text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+                  >
+                    Ver todos ({totalActive})
+                  </button>
+                )}
               </div>
             )}
           </div>
         </section>
 
-        {/* Section 2: Explora el Directorio por Rubro (Warm Pearl Ivory) */}
-        <section id="directorio-explorar" className="py-14 sm:py-16 px-4 sm:px-6 bg-[#FDF8F5]">
+        {/* Section 2: Directorio de Proveedores (Warm Pearl Ivory) */}
+        <section id="directorio-explorar" className="py-12 sm:py-14 px-4 sm:px-6 bg-[#FDF8F5]">
           <div className="max-w-6xl mx-auto space-y-8">
-            <div className="text-center max-w-2xl mx-auto space-y-2.5">
-              <h2
-                className="text-3xl sm:text-4xl font-semibold text-[#443836] tracking-[0.02em]"
-                style={{ fontFamily: "'Cormorant Garamond', 'Playfair Display', serif" }}
-              >
-                Explora el Directorio por Rubro
-              </h2>
-              <RomanticDivider />
-              <p className="text-sm text-[#7E6F6B] leading-relaxed pt-1">
-                Compara proveedores publicados en todo el Perú, revisa sus paquetes referenciales y abre su ficha comercial para contactarlos directamente.
-              </p>
-            </div>
-
-            {/* Category Filter Pills (Dusty Rose active / Soft Blush inactive) */}
-            <div className="flex flex-wrap items-center justify-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => handleSelectCategory('', false)}
-                className={`px-5 py-2 rounded-full text-xs font-semibold uppercase tracking-[0.12em] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  categoryFilter === ''
-                    ? 'bg-[#BA8F88] text-white shadow-[0_4px_12px_rgba(186,143,136,0.28)]'
-                    : 'bg-[#F3E4DF] hover:bg-[#EAD4CD] text-[#5C4B48] border border-[#E5D0C8]'
-                }`}
-              >
-                Todos ({totalActive})
-              </button>
-
-              {featuredPillCategories.map((cat) => {
-                const active = categoryFilter === cat.id;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => handleSelectCategory(cat.id, false)}
-                    className={`px-5 py-2 rounded-full text-xs font-semibold uppercase tracking-[0.12em] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      active
-                        ? 'bg-[#BA8F88] text-white shadow-[0_4px_12px_rgba(186,143,136,0.28)]'
-                        : 'bg-[#F3E4DF] hover:bg-[#EAD4CD] text-[#5C4B48] border border-[#E5D0C8]'
-                    }`}
-                  >
-                    {cat.name}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Compact Filter Toolbar */}
-            <div className="bg-[#FFFDFB] rounded-xl border border-[#E8D9D3] p-3.5 shadow-[0_2px_12px_rgba(128,92,86,0.04)] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 flex-1">
-                <select
-                  value={categoryFilter}
-                  onChange={(e) => handleSelectCategory(e.target.value, false)}
-                  aria-label="Filtrar por rubro completo"
-                  className="w-full rounded-lg border border-[#E6D6CF] bg-[#FDF8F5] px-3 py-2 text-xs font-medium text-[#4D403D] focus:outline-none focus:border-[#BA8F88]"
-                >
-                  <option value="">Rubro: Todos ({totalActive})</option>
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} ({categoryCounts[c.id] || 0})
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  value={coverageCityFilter}
-                  onChange={(e) => {
-                    setCoverageCityFilter(e.target.value);
-                    setPage(1);
-                  }}
-                  aria-label="Filtrar por ciudad de cobertura"
-                  className="w-full rounded-lg border border-[#E6D6CF] bg-[#FDF8F5] px-3 py-2 text-xs font-medium text-[#4D403D] focus:outline-none focus:border-[#BA8F88]"
-                >
-                  <option value="">Cobertura: Todo el Perú</option>
-                  {cities.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      Cobertura: {c.name}
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  value={originCityFilter}
-                  onChange={(e) => {
-                    setOriginCityFilter(e.target.value);
-                    setPage(1);
-                  }}
-                  aria-label="Filtrar por ciudad de origen"
-                  className="w-full rounded-lg border border-[#E6D6CF] bg-[#FDF8F5] px-3 py-2 text-xs font-medium text-[#4D403D] focus:outline-none focus:border-[#BA8F88]"
-                >
-                  <option value="">Ciudad origen: Todas</option>
-                  {cities.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      Origen: {c.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between lg:justify-end gap-3 shrink-0">
-                <span className="text-xs text-[#7E6F6B] font-medium tabular-nums">
-                  {providers.length} de {pagination.total} resultados
-                </span>
-
-                <select
-                  value={`${sortBy}:${sortDir}`}
-                  onChange={(e) => {
-                    const [sb, sd] = e.target.value.split(':') as any;
-                    setSortBy(sb);
-                    setSortDir(sd);
-                  }}
-                  aria-label="Ordenar proveedores"
-                  className="rounded-lg border border-[#E6D6CF] bg-[#FDF8F5] px-3 py-2 text-xs font-medium text-[#4D403D] focus:outline-none focus:border-[#BA8F88]"
-                >
-                  <option value="business_name:ASC">Ordenar: Nombre (A-Z)</option>
-                  <option value="origin_city_name:ASC">Ordenar: Ciudad (A-Z)</option>
-                  <option value="created_at:DESC">Ordenar: Más recientes</option>
-                </select>
-
-                {hasActiveFilters && (
-                  <button
-                    type="button"
-                    onClick={resetFilters}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full border border-[#E5D2CA] bg-white text-xs font-semibold text-[#5C4F4C] hover:bg-[#F5EAE6] hover:text-[#443836] transition-colors cursor-pointer"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Limpiar</span>
-                  </button>
-                )}
-              </div>
-            </div>
 
             {/* Error State */}
             {error && (
