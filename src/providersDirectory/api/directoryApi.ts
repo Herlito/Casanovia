@@ -189,11 +189,23 @@ export const directoryApi = {
 
   // ---- CATÁLOGOS Y DIRECTORIO PÚBLICO ----
   async getPublicCatalogs() {
-    return requestJson<{
-      success: true;
-      categories: DirectoryCategory[];
-      cities: DirectoryCity[];
-    }>('/api/providers_directory.php?action=public_catalogs');
+    try {
+      return await requestJson<{
+        success: true;
+        categories: DirectoryCategory[];
+        cities: DirectoryCity[];
+      }>('/api/providers_directory.php?action=public_catalogs');
+    } catch (err) {
+      if (err instanceof DirectoryApiError && (err.status === 404 || err.message === 'Respuesta inesperada del servidor.')) {
+        const { TEMP_DEMO_CATEGORIES, TEMP_DEMO_CITIES } = await import('../data/tempDemoDirectory');
+        return {
+          success: true as const,
+          categories: TEMP_DEMO_CATEGORIES,
+          cities: TEMP_DEMO_CITIES,
+        };
+      }
+      throw err;
+    }
   },
 
   async getPublicDirectory(filters: ProviderListFilters = {}) {
@@ -207,19 +219,36 @@ export const directoryApi = {
     if (filters.page) qs.set('page', String(filters.page));
     if (filters.limit) qs.set('limit', String(filters.limit));
 
-    return requestJson<{
-      success: true;
-      providers: PublicProviderSummary[];
-      categoryCounts: Record<string, number>;
-      totalActive: number;
-      pagination: PaginationInfo;
-    }>(`/api/providers_directory.php?${qs.toString()}`);
+    try {
+      return await requestJson<{
+        success: true;
+        providers: PublicProviderSummary[];
+        categoryCounts: Record<string, number>;
+        totalActive: number;
+        pagination: PaginationInfo;
+      }>(`/api/providers_directory.php?${qs.toString()}`);
+    } catch (err) {
+      if (err instanceof DirectoryApiError && (err.status === 404 || err.message === 'Respuesta inesperada del servidor.')) {
+        const { queryTempDemoDirectory } = await import('../data/tempDemoDirectory');
+        return queryTempDemoDirectory(filters);
+      }
+      throw err;
+    }
   },
 
   async getPublicProviderDetail(id: string) {
-    return requestJson<{ success: true; provider: ProviderProfile }>(
-      `/api/providers_directory.php?action=public_provider_detail&id=${encodeURIComponent(id)}`,
-    );
+    try {
+      return await requestJson<{ success: true; provider: ProviderProfile }>(
+        `/api/providers_directory.php?action=public_provider_detail&id=${encodeURIComponent(id)}`,
+      );
+    } catch (err) {
+      if (err instanceof DirectoryApiError && (err.status === 404 || err.message === 'Respuesta inesperada del servidor.')) {
+        const { TEMP_DEMO_PROVIDERS } = await import('../data/tempDemoDirectory');
+        const found = TEMP_DEMO_PROVIDERS.find((p) => p.id === id);
+        if (found) return { success: true as const, provider: found };
+      }
+      throw err;
+    }
   },
 
   // ---- PORTAL PROVEEDOR ----

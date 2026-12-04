@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/((?!api/|assets/|uploads/|published_invitations/|.*\\..*).*)",
+      "destination": "/index.html"
+    }
+  ]
+}
