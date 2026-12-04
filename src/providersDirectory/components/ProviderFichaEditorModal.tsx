@@ -27,6 +27,7 @@ import {
   ED_LABEL,
   EditorialConfirmModal,
   EditorialImageUploadField,
+  SocialNetworkIcon,
 } from './DirectoryEditorialUI';
 import type {
   DirectoryCategory,
@@ -45,6 +46,9 @@ const SOCIAL_NETWORK_OPTIONS = [
   'TikTok',
   'YouTube',
   'Pinterest',
+  'WhatsApp',
+  'LinkedIn',
+  'X (Twitter)',
   'Sitio Web',
   'Otra',
 ];
@@ -651,17 +655,22 @@ export function ProviderFichaEditorModal({
                     >
                       <div className="sm:col-span-4">
                         <label className={ED_LABEL}>Red social</label>
-                        <select
-                          value={sl.networkName}
-                          onChange={(e) => updateSocialRow(idx, 'networkName', e.target.value)}
-                          className={ED_INPUT}
-                        >
-                          {SOCIAL_NETWORK_OPTIONS.map((opt) => (
-                            <option key={opt} value={opt}>
-                              {opt}
-                            </option>
-                          ))}
-                        </select>
+                        <div className="flex items-center gap-2">
+                          <div className="w-9 h-9 rounded-xl bg-white border border-[#E5D5CE] flex items-center justify-center shrink-0">
+                            <SocialNetworkIcon name={sl.networkName} url={sl.url} className="w-4 h-4" />
+                          </div>
+                          <select
+                            value={sl.networkName}
+                            onChange={(e) => updateSocialRow(idx, 'networkName', e.target.value)}
+                            className={ED_INPUT}
+                          >
+                            {SOCIAL_NETWORK_OPTIONS.map((opt) => (
+                              <option key={opt} value={opt}>
+                                {opt}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                       </div>
                       <div className="sm:col-span-7">
                         <label className={ED_LABEL}>Enlace (URL)</label>

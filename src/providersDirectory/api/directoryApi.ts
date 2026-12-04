@@ -27,11 +27,25 @@ export function getDirectoryAuthToken(): string | null {
 
 export class DirectoryApiError extends Error {
   status: number;
-  constructor(message: string, status = 400) {
+  backendUnavailable: boolean;
+  constructor(message: string, status = 400, backendUnavailable = false) {
     super(message);
     this.name = 'DirectoryApiError';
     this.status = status;
+    this.backendUnavailable = backendUnavailable;
   }
+}
+
+function extractReadableError(payload: any): string {
+  if (!payload) return 'Error en la operación.';
+  const rawErr = payload?.error;
+  if (typeof rawErr === 'string' && rawErr.trim()) return rawErr.trim();
+  if (rawErr && typeof rawErr === 'object') {
+    if (typeof rawErr.message === 'string' && rawErr.message.trim()) return rawErr.message.trim();
+    if (typeof rawErr.error === 'string' && rawErr.error.trim()) return rawErr.error.trim();
+  }
+  if (typeof payload?.message === 'string' && payload.message.trim()) return payload.message.trim();
+  return 'Error en la operación.';
 }
 
 async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
@@ -44,22 +58,40 @@ async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
     headers.set('Content-Type', 'application/json');
   }
 
-  const res = await fetch(url, {
-    ...init,
-    headers,
-    credentials: 'include',
-    cache: 'no-store',
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      ...init,
+      headers,
+      credentials: 'include',
+      cache: 'no-store',
+    });
+  } catch {
+    throw new DirectoryApiError('No se pudo conectar con el servidor.', 0, true);
+  }
 
   let payload: any = null;
   try {
     payload = await res.json();
   } catch {
-    throw new DirectoryApiError('Respuesta inesperada del servidor.', res.status);
+    throw new DirectoryApiError('Respuesta inesperada del servidor.', res.status, true);
   }
 
+  const hasApiShape =
+    payload !== null &&
+    typeof payload === 'object' &&
+    typeof payload.success === 'boolean';
+
   if (!res.ok || payload?.success === false) {
-    throw new DirectoryApiError(payload?.error || 'Error en la operación.', res.status);
+    const backendMissing =
+      !hasApiShape ||
+      res.status === 404 ||
+      res.status === 405 ||
+      res.status === 501 ||
+      res.status === 502 ||
+      res.status === 503 ||
+      res.status === 504;
+    throw new DirectoryApiError(extractReadableError(payload), res.status, backendMissing);
   }
 
   return payload as T;
@@ -68,7 +100,14 @@ async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
 function isBackendUnavailable(err: unknown): boolean {
   return (
     err instanceof DirectoryApiError &&
-    (err.status === 404 || err.message === 'Respuesta inesperada del servidor.')
+    (err.backendUnavailable ||
+      err.status === 404 ||
+      err.status === 405 ||
+      err.status === 501 ||
+      err.status === 502 ||
+      err.status === 503 ||
+      err.status === 504 ||
+      err.message === 'Respuesta inesperada del servidor.')
   );
 }
 
@@ -131,7 +170,13 @@ export const directoryApi = {
         },
       );
       const payload = await res.json().catch(() => null);
-      if (!payload || res.status === 404) {
+      if (
+        !payload ||
+        typeof payload.valid !== 'boolean' ||
+        res.status === 404 ||
+        res.status === 405 ||
+        res.status >= 500
+      ) {
         const { fallbackValidateInvitation } = await import('./localPanelFallback');
         return fallbackValidateInvitation(token);
       }

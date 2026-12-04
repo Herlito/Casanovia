@@ -27,6 +27,7 @@ import {
   EditorialCopyButton,
   EditorialProviderStatus,
   RomanticDivider,
+  SocialNetworkIcon,
   getCategoryVisual,
 } from '../components/DirectoryEditorialUI';
 import { ProviderFichaBody } from '../components/PublicProviderDetailModal';
@@ -564,7 +565,7 @@ export function PanelPage({
                           rel="noopener noreferrer"
                           className={`${ED_BTN} !px-3.5 !py-1.5 text-xs`}
                         >
-                          <Share2 className="w-3.5 h-3.5 text-[#9E6C65]" />
+                          <SocialNetworkIcon name="WhatsApp" className="w-3.5 h-3.5" />
                           <span>WhatsApp</span>
                         </a>
                       </div>

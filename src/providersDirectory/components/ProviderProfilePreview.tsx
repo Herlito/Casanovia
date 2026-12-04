@@ -3,7 +3,6 @@ import {
   Building2,
   CheckCircle2,
   ExternalLink,
-  Globe,
   Mail,
   MapPin,
   Package,
@@ -11,6 +10,7 @@ import {
   Sparkles,
   User,
 } from 'lucide-react';
+import { SocialNetworkIcon } from './DirectoryEditorialUI';
 import {
   CopyButton,
   NEU_BTN,
@@ -161,8 +161,8 @@ export function ProviderProfilePreview({
                   className={`${NEU_CARD_SM} p-3 flex items-center justify-between gap-2`}
                 >
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 text-xs font-bold text-gray-800">
-                      <Globe className="w-3.5 h-3.5 text-gray-500 shrink-0" />
+                    <div className="flex items-center gap-2 text-xs font-bold text-gray-800">
+                      <SocialNetworkIcon name={sl.networkName} url={sl.url} className="w-4 h-4" />
                       <span className="truncate">{sl.networkName}</span>
                     </div>
                     <a
